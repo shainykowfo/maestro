@@ -4,7 +4,8 @@
   "version": "0.2.0",
   "identifier": "io.github.shainykowfo.maestro",
   "build": {
-    "frontendDist": "dist"
+    "frontendDist": "dist",
+    "beforeBuildCommand": "node -e \"require('fs').mkdirSync('src-tauri/dist',{recursive:true})\""
   },
   "app": {
     "withGlobalTauri": true,
