@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maestro</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+<symbol id="i-prev" viewBox="0 0 24 24" fill="currentColor" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"><path d="M18.6 6.7v10.6a1 1 0 0 1-1.55.83L9 12.9v4.4a1 1 0 0 1-2 0V6.7a1 1 0 0 1 2 0v4.4l8.05-5.23a1 1 0 0 1 1.55.83z"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24" fill="currentColor" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"><path d="M5.4 6.7v10.6a1 1 0 0 0 1.55.83L15 12.9v4.4a1 1 0 0 0 2 0V6.7a1 1 0 0 0-2 0v4.4L6.95 5.87A1 1 0 0 0 5.4 6.7z"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24" fill="currentColor" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.6v12.8a1.2 1.2 0 0 0 1.82 1.03l10.4-6.4a1.2 1.2 0 0 0 0-2.06l-10.4-6.4A1.2 1.2 0 0 0 8 5.6z"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"><rect x="6.6" y="5" width="3.8" height="14" rx="1.4"/><rect x="13.6" y="5" width="3.8" height="14" rx="1.4"/></symbol>
+<symbol id="i-claude" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.2 12 4.5l8 6.7V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M9.8 20v-5h4.4v5"/></symbol>
+<symbol id="i-wand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5 14 10M16.5 3.5v3M16.5 10.5v3M11.5 8.5h3M18.5 8.5h3M6 4.5v2M5 5.5h2"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 6.5H20M10.5 12H20M10.5 17.5H20M4 6.2l1.2 1.2L7.4 5M4 11.7l1.2 1.2 2.2-2.4M4 17.2l1.2 1.2L7.4 16"/></symbol>
+<symbol id="i-tray" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13.5 6.4 6a1.8 1.8 0 0 1 1.7-1.2h7.8A1.8 1.8 0 0 1 17.6 6l2.4 7.5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 13.5h4.4l1.2 2.2h4.8l1.2-2.2H20"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h8.2M18.2 8H20M4 16h1.8M11.8 16H20"/><circle cx="15.2" cy="8" r="2.8"/><circle cx="8.8" cy="16" r="2.8"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 7.6V12l2.9 1.9"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.6 10 17l8.5-9.6"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7.5v5.6M12 16.6v.1"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8 5.5 6.2v5.2c0 4 2.7 7.2 6.5 8.8 3.8-1.6 6.5-4.8 6.5-8.800V6.200z"/><path d="m9.2 11.9 2 2 3.7-3.9"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.500a7.5 7.5 0 0 1-10.9 6.700L4.5 19.500l1.3-4.200A7.5 7.5 0 1 1 20 11.500z"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.500H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z"/><path d="M13.5 3.500V9H19"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 5 4.5 9l4 4"/><path d="M4.5 9H14a5 5 0 0 1 0 10H9"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.500a2 2 0 0 1 2-2h3.700l2 2h7.300a2 2 0 0 1 2 2v7.500a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24" fill="currentColor" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="6.5" width="11" height="11" rx="2.6"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.800V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 1.8 2"/></symbol>
+<symbol id="i-vol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5.5 6.7 9H4v6h2.700l4.3 3.500z"/><path d="M15 9.200a4 4 0 0 1 0 5.600M17.6 6.800a7.4 7.4 0 0 1 0 10.4"/></symbol>
+<symbol id="i-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5.5 6.7 9H4v6h2.700l4.3 3.500zM15.5 9.500l5 5M20.5 9.500l-5 5"/></symbol>
+<symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M5.5 11.500a6.5 6.5 0 0 0 13 0M12 18v2.5"/></symbol>
+<symbol id="i-battery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="15.5" height="8.5" rx="2.5"/><path d="M21 11v2.500M6 11v2.500M9 11v2.5"/></symbol>
+<symbol id="i-headphones" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 14v-2a7.5 7.5 0 0 1 15 0v2"/><rect x="3.5" y="13.5" width="4" height="6" rx="1.8"/><rect x="16.5" y="13.5" width="4" height="6" rx="1.8"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5.5 8 4 4-4 4M12 16.500h6.5"/></symbol>
+<symbol id="i-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 19 .9-3.900L16.3 4.700a1.8 1.8 0 0 1 2.6 0l.4.4a1.8 1.8 0 0 1 0 2.600L8.9 18.100z"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9.300a3 3 0 1 1 4.3 2.700c-.9.5-1.3 1-1.3 2M12 17.400v.1"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.500v11M7 11l5 5 5-5M5 20h14"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.500v13M5.5 12h13"/></symbol>
+</svg>
+<div class="stage" id="stage">
+	<div class="wallpaper"></div>
+	<div class="ears" id="ears" aria-hidden="true"></div>
+	<div class="island" id="island" data-state="idle" data-skin="black" data-idle="empty" role="region" aria-label="Maestro" tabindex="0">
+		<div class="view view-idle" id="viewIdle">
+			<div class="idle-left">
+				<span class="thumb" id="idleThumb"></span>
+				<span class="badge" id="idleMark" hidden></span>
+				<span class="bars live" id="idleBars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+				<span class="people" id="idlePeople"></span>
+			</div>
+			<div class="idle-right">
+				<span class="idle-label ellipsis" id="idleLabel" hidden></span>
+				<span class="people" id="idleCrew"></span>
+			</div>
+		</div>
+		<div class="view view-hover" id="viewHover">
+			<div class="hover-player" id="hoverPlayer">
+				<div class="art art-hover" id="hoverArt"><svg aria-hidden="true"><use href="#i-note"/></svg></div>
+				<div class="hover-main">
+					<div class="row-between">
+						<div class="names"><div class="t-lg ellipsis" id="hoverTitle"></div><div class="t-sm ellipsis" id="hoverSub"></div></div>
+						<span class="bars live" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+					</div>
+					<div class="seek-row"><span class="time js-time-cur"></span><div class="seek" role="slider" tabindex="0"><span class="seek-fill js-seek-fill"></span></div><span class="time js-time-left"></span></div>
+					<div class="row-between"><div class="controls">
+	<button class="icon-btn" type="button" data-ctl="prev"><svg aria-hidden="true"><use href="#i-prev"/></svg></button>
+	<button class="icon-btn main js-play" type="button"><svg class="i-play" aria-hidden="true"><use href="#i-play"/></svg><svg class="i-pause" aria-hidden="true"><use href="#i-pause"/></svg></button>
+	<button class="icon-btn" type="button" data-ctl="next"><svg aria-hidden="true"><use href="#i-next"/></svg></button>
+</div><span class="hover-meta ellipsis" id="hoverMeta"></span></div>
+				</div>
+			</div>
+			<div class="hover-list" id="hoverList" hidden></div>
+		</div>
+		<div class="view view-open" id="viewOpen">
+			<div class="open-top">
+				<div class="tabs" role="tablist">
+					<button class="tab" type="button" role="tab" data-tab="home" aria-selected="false"><svg aria-hidden="true"><use href="#i-chat"/></svg><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
+					<button class="tab" type="button" role="tab" data-tab="modes" aria-selected="false"><svg aria-hidden="true"><use href="#i-wand"/></svg><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
+					<button class="tab" type="button" role="tab" data-tab="board" aria-selected="false"><svg aria-hidden="true"><use href="#i-list"/></svg><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
+					<button class="tab" type="button" role="tab" data-tab="shelf" aria-selected="false"><svg aria-hidden="true"><use href="#i-tray"/></svg><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
+				</div>
+				<div class="top-right">
+					<span class="limits" id="limits"></span>
+					<button class="chip" type="button" id="btnTimer"><svg aria-hidden="true"><use href="#i-clock"/></svg><span></span></button>
+					<button class="icon-btn small" type="button" id="btnTimerStop" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+										<button class="icon-btn small" type="button" id="btnSettings"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
+				</div>
+			</div>
+			<div class="pane" data-pane="home" role="tabpanel">
+				<div class="home-grid">
+					<section class="crew list-scroll" id="agentList"></section>
+					<section class="player" id="playerCol">
+						<div class="player-body" id="playerActive">
+							<div class="player-top">
+								<div class="art art-open" id="openArt"><svg aria-hidden="true"><use href="#i-note"/></svg></div>
+								<div class="player-side"><button class="app-chip" type="button" id="playerSwitch"></button><span class="bars live big" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+							</div>
+							<div class="names"><div class="t-lg ellipsis" id="openTitle"></div><div class="t-sm ellipsis" id="openSub"></div></div>
+							<div class="seek-row"><span class="time js-time-cur"></span><div class="seek" role="slider" tabindex="0"><span class="seek-fill js-seek-fill"></span></div><span class="time js-time-left"></span></div>
+							<div class="player-foot">
+								<div class="controls">
+	<button class="icon-btn" type="button" data-ctl="prev"><svg aria-hidden="true"><use href="#i-prev"/></svg></button>
+	<button class="icon-btn main js-play" type="button"><svg class="i-play" aria-hidden="true"><use href="#i-play"/></svg><svg class="i-pause" aria-hidden="true"><use href="#i-pause"/></svg></button>
+	<button class="icon-btn" type="button" data-ctl="next"><svg aria-hidden="true"><use href="#i-next"/></svg></button>
+</div>
+								<div class="volume" id="volume"><svg aria-hidden="true"><use href="#i-vol"/></svg><div class="seek" id="volBar" role="slider" tabindex="0"><span class="seek-fill" id="volFill"></span></div></div>
+							</div>
+						</div>
+						<div class="player-empty" id="playerEmpty" hidden><div class="big-clock" id="bigClock"></div><div class="t-md muted" id="bigDate"></div><div class="t-sm" id="noTrackSub"></div></div>
+					</section>
+				</div>
+			</div>
+			<div class="pane" data-pane="modes" role="tabpanel"><div class="mode-chips" id="modeChips"></div><div class="run" id="run"></div></div>
+			<div class="pane" data-pane="board" role="tabpanel"><div class="list-scroll" id="boardList"></div></div>
+			<div class="pane" data-pane="shelf" role="tabpanel"><div class="list-scroll" id="shelfList"></div></div>
+		</div>
+		<div class="view view-permission" id="viewPermission" role="alertdialog" aria-live="polite">
+			<div class="ask-head"><span class="who" id="permWho"></span><div class="names"><div class="t-lg wrap2" id="permHeadline"></div><div class="t-sm ellipsis" id="permSub"></div></div></div>
+			<div class="perm-cmd" id="permCmd" hidden></div>
+			<div class="actions">
+				<button class="btn btn-solid" id="btnAllow" type="button"></button>
+				<button class="btn btn-ghost" id="btnDeny" type="button"></button>
+				<button class="btn btn-ghost" id="btnAlways" type="button"></button>
+				<span class="spacer"></span>
+				<button class="btn btn-text" id="btnPass" type="button"></button>
+			</div>
+		</div>
+		<div class="view view-question" id="viewQuestion" role="dialog" aria-live="polite">
+			<div class="ask-head"><span class="who" id="qWho"></span><div class="names"><div class="t-lg wrap2" id="qTitle"></div><div class="t-sm" id="qStep"></div></div><button class="btn btn-text" id="btnQPass" type="button"></button></div>
+			<div class="q-options" id="qOptions"></div>
+			<div class="q-other">
+				<button class="btn btn-ghost" id="btnQBack" type="button" hidden></button>
+				<input class="q-input" id="qInput" type="text" autocomplete="off">
+				<button class="btn btn-solid" id="btnQSend" type="button"></button>
+			</div>
+		</div>
+		<div class="view view-verdict" id="viewVerdict" role="status" aria-live="polite"></div>
+		<div class="view view-line view-error" id="viewError" role="alert">
+			<span class="badge err"><svg aria-hidden="true"><use href="#i-alert"/></svg></span><span class="t-md wrap2 grow" id="errText"></span>
+			<button class="btn btn-solid" id="btnErrAction" type="button" hidden></button>
+			<button class="icon-btn small" id="btnErrDismiss" type="button"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+		</div>
+		<div class="view view-ready" id="viewReady" role="status" aria-live="polite">
+			<div class="ready-line" id="readyLine"><span class="badge ok"><svg aria-hidden="true"><use href="#i-check"/></svg></span><span class="t-md ellipsis grow" id="readyText"></span></div>
+			<div class="ready-card" id="readyCard" hidden></div>
+		</div>
+		<div class="view view-work" id="viewWork"><span class="badge" id="workIcon"></span><span class="t-md ellipsis" id="workName"></span><span class="t-sm ellipsis grow" id="workText"></span><span class="time" id="workTime"></span></div>
+		<div class="view view-hud" id="viewHud" role="status" aria-live="polite"><svg class="hud-icon" aria-hidden="true"><use id="hudUse" href="#i-vol"/></svg><span class="t-md ellipsis" id="hudLabel"></span><div class="hud-bar" id="hudBar"><div class="hud-bar-fill" id="hudBarFill"></div></div><span class="hud-val" id="hudVal"></span></div>
+		<div class="view view-line view-update" id="viewUpdate">
+			<span class="badge blue"><svg aria-hidden="true"><use href="#i-down"/></svg></span><div class="t-md wrap2 grow" id="updateTitle"></div>
+			<button class="btn btn-solid" id="btnUpdateInstall" type="button"></button>
+			<button class="icon-btn small" id="btnUpdateDismiss" type="button"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+			<div class="hud-bar" id="updateBar" hidden><div class="hud-bar-fill" id="updateBarFill"></div></div>
+		</div>
+		<div class="view view-line view-onboarding" id="viewOnboarding">
+			<span class="badge big claude"><svg aria-hidden="true"><use href="#i-claude"/></svg></span><div class="names grow"><div class="t-lg" id="onboardTitle"></div><div class="t-sm wrap2" id="onboardSub"></div></div>
+			<button class="btn btn-solid" id="btnOnboardStart" type="button"></button>
+		</div>
+		<div class="flight" aria-hidden="true"><img class="fly-cover" id="flyCover" alt=""></div>
+	</div>
+</div>
+<script src="js/i18n.js"></script>
+<script src="js/color.js"></script>
+<script src="js/priority.js"></script>
+<script src="js/motion.js"></script>
+<script src="js/people.js"></script>
+<script src="js/mock.js"></script>
+<script src="js/bridge.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

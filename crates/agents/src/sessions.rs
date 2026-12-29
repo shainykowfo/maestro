@@ -1,0 +1,727 @@
+//! Состояние сеансов и открытые просьбы. Без ввода-вывода: события на входе,
+//! снимки на выходе.
+
+use crate::text::{action, ask_text, cut, file_name, one_line, Lang};
+use maestro_hook::{danger, safe_suggestions, Proc, Reply, Request, WAIT_SECS};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::mpsc::Sender;
+
+const MAX_SESSIONS: usize = 40;
+const MAX_STEPS: usize = 20;
+const MAX_ASKS: usize = 30;
+/// Сколько держать оборвавшийся сеанс в списке.
+const BROKEN_MS: u64 = 10 * 60_000;
+/// Сеанс без известного процесса забывается после такой тишины.
+const SILENT_MS: u64 = 12 * 3_600_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    #[default]
+    Idle,
+    Working,
+    Waiting,
+    Done,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Step {
+    pub text: String,
+    pub at: u64,
+}
+
+impl Session {
+    /// Ждать больше нечего: снова работает и говорит, чем занят.
+    fn work_again(&mut self) {
+        if self.state == State::Waiting {
+            self.action = self.steps.last().map(|x| x.text.clone()).unwrap_or_default();
+        }
+        self.state = State::Working;
+    }
+}
+
+/// Поля с `skip` не пишутся на диск: это слова человека и модели.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Session {
+    pub id: String,
+    pub cwd: String,
+    pub project: String,
+    pub state: State,
+    pub action: String,
+    pub since: u64,
+    pub model: String,
+    pub transcript: String,
+    pub pid: Option<u32>,
+    pub procs: Vec<Proc>,
+    pub seen: u64,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(skip)]
+    pub title: String,
+    #[serde(skip)]
+    pub last_message: String,
+    #[serde(skip)]
+    pub steps: Vec<Step>,
+    #[serde(skip)]
+    pub subagents: BTreeSet<String>,
+    /// Когда последний раз читали название чата из его журнала.
+    #[serde(skip)]
+    pub title_at: u64,
+    /// Время последнего события, начавшего или закрывшего ход: опоздавшие
+    /// события инструментов старше него не считаются.
+    #[serde(skip)]
+    turn_at: u64,
+    /// Когда закончился каждый помощник: опоздавшее событие его не вернёт.
+    #[serde(skip)]
+    closed: BTreeMap<String, u64>,
+}
+
+impl Session {
+    fn helper(&mut self, id: String, at: u64) {
+        if self.closed.get(&id).is_none_or(|end| *end < at) {
+            self.subagents.insert(id);
+        }
+    }
+}
+
+pub struct Ask {
+    pub id: String,
+    pub session: String,
+    pub project: String,
+    pub tool: String,
+    pub text: String,
+    pub detail: String,
+    pub danger: bool,
+    pub always: bool,
+    pub expires_at: u64,
+    /// Пусто у просьб о разрешении.
+    pub questions: Vec<Value>,
+    pub input_hash: String,
+    /// Когда просьба задана и кем из помощников (`None` — основным).
+    pub at: u64,
+    pub agent: Option<String>,
+    pub tx: Sender<Reply>,
+}
+
+#[derive(Default)]
+pub struct Changes {
+    pub agents: bool,
+    pub asks: bool,
+}
+
+#[derive(Default)]
+pub struct Sessions {
+    pub map: BTreeMap<String, Session>,
+    pub asks: Vec<Ask>,
+    counter: u64,
+    /// Недавно закрытые сеансы и время закрытия.
+    ended: VecDeque<(String, u64)>,
+    /// Отличает просьбы этого запуска программы от прошлых.
+    run: u64,
+}
+
+impl Sessions {
+    pub fn new(run: u64) -> Sessions {
+        Sessions { run, ..Sessions::default() }
+    }
+
+    fn entry(&mut self, req: &Request, id: &str, now: u64) -> &mut Session {
+        if !self.map.contains_key(id) && self.map.len() >= MAX_SESSIONS {
+            let oldest = self.map.values().min_by_key(|s| s.seen).map(|s| s.id.clone());
+            if let Some(old) = oldest {
+                self.map.remove(&old);
+            }
+        }
+        let s = self.map.entry(id.to_string()).or_insert_with(|| Session {
+            id: id.to_string(),
+            since: now,
+            ..Session::default()
+        });
+        let ev = &req.event;
+        s.seen = now;
+        if let Some(cwd) = ev["cwd"].as_str() {
+            // Папка проекта — та, с которой сеанс начался.
+            if s.cwd.is_empty() {
+                s.cwd = cwd.to_string();
+                s.project = one_line(&file_name(cwd), 40);
+            }
+        }
+        if let Some(m) = ev["model"].as_str() {
+            s.model = one_line(m, 60);
+        }
+        if let Some(t) = ev["transcript_path"].as_str() {
+            s.transcript = t.to_string();
+        }
+        if !req.procs.is_empty() {
+            s.procs = req.procs.clone();
+            s.pid = session_pid(&req.procs);
+        }
+        s
+    }
+
+    /// Отпускает подходящие просьбы: на них уже ответили в другом месте.
+    fn release(&mut self, pick: impl Fn(&Ask) -> bool) -> bool {
+        let before = self.asks.len();
+        self.asks.retain(|a| {
+            let gone = pick(a);
+            if gone {
+                let _ = a.tx.send(Reply::of("pass"));
+            }
+            !gone
+        });
+        before != self.asks.len()
+    }
+
+    /// Убирает просьбу по номеру и отдаёт её.
+    pub fn take(&mut self, id: &str) -> Option<Ask> {
+        let i = self.asks.iter().position(|a| a.id == id)?;
+        let ask = self.asks.remove(i);
+        self.resume(&ask.session);
+        Some(ask)
+    }
+
+    /// Просьб у сеанса больше нет — он снова работает.
+    fn resume(&mut self, session: &str) {
+        if self.asks.iter().any(|a| a.session == session) {
+            return;
+        }
+        if let Some(s) = self.map.get_mut(session) {
+            if s.state == State::Waiting {
+                s.work_again();
+            }
+        }
+    }
+
+    pub fn apply(&mut self, req: &Request, lang: Lang, now: u64) -> Changes {
+        let ev = &req.event;
+        let mut ch = Changes::default();
+        let name = ev["hook_event_name"].as_str().unwrap_or("");
+        let id = ev["session_id"].as_str().unwrap_or("");
+        if id.is_empty() || id.len() > 100 {
+            return ch;
+        }
+        let tool = ev["tool_name"].as_str().unwrap_or("");
+        let input = &ev["tool_input"];
+        let agent = ev["agent_id"].as_str().map(|a| cut(a, 80));
+        let at = req.at;
+        // Фоновые хуки приходят не по порядку: запущенное до конца сеанса или
+        // хода уже ничего не меняет и новых просьб не снимает.
+        if self.ended.iter().any(|(i, end)| i == id && at <= *end) {
+            return ch;
+        }
+        let turn_bound = !matches!(name, "SessionStart" | "SessionEnd" | "SubagentStop" | "PermissionRequest");
+        if turn_bound && self.map.get(id).is_some_and(|s| at < s.turn_at) {
+            if let (Some(s), Some(prompt)) = (self.map.get_mut(id), ev["prompt"].as_str()) {
+                if s.title.is_empty() && !prompt.trim_start().starts_with('<') {
+                    s.title = one_line(prompt, 80);
+                    ch.agents = true;
+                }
+            }
+            return ch;
+        }
+        // Событие снимает только просьбы, заданные до него.
+        let mine = move |a: &Ask| a.session == id && a.at <= at;
+
+        match name {
+            "SessionStart" => {
+                let compact = ev["source"] == "compact";
+                let s = self.entry(req, id, now);
+                s.hidden = false;
+                if !compact {
+                    s.state = State::Idle;
+                    s.action = String::new();
+                    s.since = now;
+                    s.subagents.clear();
+                }
+                ch.agents = true;
+                if !compact {
+                    ch.asks = self.release(mine);
+                }
+            }
+            "UserPromptSubmit" => {
+                let helpers = self.map.get(id).is_some_and(|s| !s.subagents.is_empty());
+                ch.asks = self.release(|a| mine(a) && (!helpers || a.agent.is_none()));
+                let s = self.entry(req, id, now);
+                let prompt = ev["prompt"].as_str().unwrap_or("").trim_start();
+                // Служебные сообщения начинаются с тега — это не название.
+                if s.title.is_empty() && !prompt.starts_with('<') {
+                    s.title = one_line(prompt, 80);
+                }
+                s.state = State::Working;
+                s.hidden = false;
+                s.action = lang.t("Думает", "Thinking").into();
+                s.since = now;
+                s.steps.clear();
+                s.last_message.clear();
+                s.turn_at = at;
+                self.keep_waiting(id, lang);
+                ch.agents = true;
+            }
+            "PreToolUse" => {
+                let s = self.entry(req, id, now);
+                let text = action(tool, input, lang);
+                if s.state != State::Working && s.state != State::Waiting {
+                    s.since = now;
+                }
+                if s.state != State::Waiting {
+                    s.state = State::Working;
+                }
+                if let Some(a) = agent {
+                    s.helper(a, at);
+                }
+                s.action.clone_from(&text);
+                if s.steps.last().is_none_or(|x| x.text != text) {
+                    s.steps.push(Step { text, at: now });
+                    if s.steps.len() > MAX_STEPS {
+                        s.steps.remove(0);
+                    }
+                }
+                ch.agents = true;
+            }
+            "PostToolUse" | "PostToolUseFailure" => {
+                let hash = &req.input_hash;
+                ch.asks = self.release(|a| {
+                    mine(a) && a.tool == tool && (tool == "AskUserQuestion" || a.input_hash == *hash)
+                });
+                let waiting = self.asks.iter().any(|a| a.session == id);
+                let s = self.entry(req, id, now);
+                if ev["is_interrupt"] == true {
+                    s.state = State::Idle;
+                    s.action = lang.t("Остановлен", "Stopped").into();
+                    s.turn_at = at;
+                } else if !waiting {
+                    s.work_again();
+                }
+                ch.agents = true;
+            }
+            "PermissionRequest" => {
+                // Сама просьба заводится в `ask`: ей нужен канал ответа.
+                let s = self.entry(req, id, now);
+                s.state = State::Waiting;
+                s.hidden = false;
+                s.action = if tool == "AskUserQuestion" {
+                    lang.t("Задал вопрос", "Asked a question").into()
+                } else {
+                    lang.t("Ждёт разрешения", "Waiting for permission").into()
+                };
+                ch.agents = true;
+            }
+            "Notification" => {
+                let kind = ev["notification_type"].as_str().unwrap_or("");
+                let s = self.entry(req, id, now);
+                match kind {
+                    "permission_prompt" => {
+                        s.state = State::Waiting;
+                        s.action = lang.t("Ждёт разрешения", "Waiting for permission").into();
+                        ch.agents = true;
+                    }
+                    "elicitation_dialog" | "elicitation_url_dialog" | "agent_needs_input" => {
+                        s.state = State::Waiting;
+                        s.action = lang.t("Ждёт ответа", "Waiting for you").into();
+                        ch.agents = true;
+                    }
+                    // Claude давно закончил, а мы это пропустили.
+                    "idle_prompt" if matches!(s.state, State::Working | State::Waiting) => {
+                        s.state = State::Done;
+                        s.action = lang.t("Готово", "Done").into();
+                        s.since = now;
+                        s.turn_at = at;
+                        ch.agents = true;
+                        ch.asks = self.release(mine);
+                    }
+                    _ => {}
+                }
+            }
+            "SubagentStart" => {
+                let s = self.entry(req, id, now);
+                if let Some(a) = agent {
+                    s.helper(a, at);
+                }
+                ch.agents = true;
+            }
+            "SubagentStop" => {
+                let s = self.entry(req, id, now);
+                if let Some(a) = agent {
+                    ch.agents = s.subagents.remove(&a);
+                    if s.closed.len() >= 100 {
+                        s.closed.pop_first();
+                    }
+                    s.closed.insert(a, at);
+                }
+            }
+            "Stop" => {
+                let helpers = ev["background_tasks"].as_array().is_some_and(|tasks| {
+                    tasks
+                        .iter()
+                        .any(|t| matches!(t["type"].as_str(), Some("subagent" | "workflow" | "teammate")))
+                });
+                // Фоновый помощник всё ещё ждёт человека — его просьбу не трогаем.
+                ch.asks = self.release(|a| mine(a) && (!helpers || a.agent.is_none()));
+                let s = self.entry(req, id, now);
+                s.turn_at = at;
+                s.last_message = cut(ev["last_assistant_message"].as_str().unwrap_or("").trim(), 400);
+                if helpers {
+                    s.state = State::Working;
+                    s.action = lang.t("Ждёт помощников", "Waiting for helpers").into();
+                } else {
+                    s.state = State::Done;
+                    s.action = lang.t("Готово", "Done").into();
+                    s.since = now;
+                    s.subagents.clear();
+                }
+                self.keep_waiting(id, lang);
+                ch.agents = true;
+            }
+            "StopFailure" => {
+                ch.asks = self.release(mine);
+                let s = self.entry(req, id, now);
+                s.turn_at = at;
+                s.state = State::Error;
+                s.since = now;
+                s.subagents.clear();
+                s.action = match ev["error"].as_str().unwrap_or("") {
+                    "rate_limit" => lang.t("Кончился лимит", "Rate limit reached"),
+                    "authentication_failed" | "oauth_org_not_allowed" => lang.t("Нужно войти заново", "Sign in again"),
+                    "billing_error" | "account_on_hold" => lang.t("Проблема с оплатой", "Billing problem"),
+                    "server_error" => lang.t("Сервер не отвечает", "Server error"),
+                    "max_output_tokens" => lang.t("Ответ слишком длинный", "Reply was too long"),
+                    _ => lang.t("Ошибка запроса", "Request failed"),
+                }
+                .into();
+                ch.agents = true;
+            }
+            "Interrupt" => {
+                ch.asks = self.release(mine);
+                let s = self.entry(req, id, now);
+                s.turn_at = at;
+                s.state = State::Idle;
+                s.action = lang.t("Остановлен", "Stopped").into();
+                s.since = now;
+                s.subagents.clear();
+                ch.agents = true;
+            }
+            "SessionEnd" => {
+                ch.asks = self.release(|a| a.session == id);
+                ch.agents = self.map.remove(id).is_some();
+                if self.ended.len() >= 100 {
+                    self.ended.pop_front();
+                }
+                self.ended.push_back((id.to_string(), at));
+            }
+            _ => {}
+        }
+        ch
+    }
+
+    /// Пока есть просьба, сеанс ждёт, что бы ни говорило событие.
+    fn keep_waiting(&mut self, session: &str, lang: Lang) {
+        if !self.asks.iter().any(|a| a.session == session) {
+            return;
+        }
+        if let Some(s) = self.map.get_mut(session) {
+            s.state = State::Waiting;
+            s.action = lang.t("Ждёт разрешения", "Waiting for permission").into();
+        }
+    }
+
+    /// Заводит просьбу по `PermissionRequest`. Ответ придёт в `tx`.
+    pub fn ask(&mut self, req: &Request, tx: Sender<Reply>, lang: Lang, now: u64) -> Option<String> {
+        let ev = &req.event;
+        let id = ev["session_id"].as_str()?;
+        let tool = ev["tool_name"].as_str().unwrap_or("");
+        let input = &ev["tool_input"];
+        let project = self.map.get(id)?.project.clone();
+        if self.asks.len() >= MAX_ASKS {
+            return None;
+        }
+        let questions: Vec<Value> = if tool == "AskUserQuestion" {
+            let list = input["questions"].as_array()?;
+            // Обрезанный вопрос нельзя вернуть обратно под тем же текстом.
+            if list.is_empty() || list.iter().any(|q| q["question"].as_str().is_none_or(|t| t.contains(" … "))) {
+                return None;
+            }
+            list.clone()
+        } else {
+            Vec::new()
+        };
+        let (text, detail) = ask_text(tool, input, lang);
+        // Показанное не целиком не разрешается «навсегда».
+        let danger = req.danger || danger::is_dangerous(tool, input) || text.contains(" … ");
+        self.counter += 1;
+        let ask_id = format!("a{}-{}", self.run, self.counter);
+        self.asks.push(Ask {
+            id: ask_id.clone(),
+            session: id.to_string(),
+            project,
+            tool: tool.to_string(),
+            text,
+            detail,
+            danger,
+            always: !danger && questions.is_empty() && !safe_suggestions(ev).is_empty(),
+            expires_at: now + WAIT_SECS * 1000,
+            questions,
+            input_hash: req.input_hash.clone(),
+            at: req.at,
+            agent: ev["agent_id"].as_str().map(|a| cut(a, 80)),
+            tx,
+        });
+        Some(ask_id)
+    }
+
+    /// Просьба пропала без ответа: хук отключился или время вышло.
+    pub fn drop_ask(&mut self, ask_id: &str) -> bool {
+        self.take(ask_id).is_some()
+    }
+
+    /// Проверка живых процессов и старых просьб.
+    pub fn tick(&mut self, alive: impl Fn(u32) -> bool, lang: Lang, now: u64) -> Changes {
+        let mut ch = Changes { agents: false, asks: self.release(|a| a.expires_at <= now) };
+        let mut gone = Vec::new();
+        let mut dead = Vec::new();
+        for s in self.map.values_mut() {
+            match s.pid {
+                Some(pid) if !alive(pid) => {
+                    dead.push(s.id.clone());
+                    s.pid = None;
+                    s.procs.clear();
+                    s.subagents.clear();
+                    if matches!(s.state, State::Working | State::Waiting) {
+                        s.state = State::Error;
+                        s.action = lang.t("Сеанс оборвался", "Session was cut off").into();
+                        s.since = now;
+                        ch.agents = true;
+                    } else {
+                        gone.push(s.id.clone());
+                    }
+                }
+                Some(_) => {}
+                None => {
+                    let broken = s.state == State::Error && now.saturating_sub(s.since) > BROKEN_MS;
+                    if broken || now.saturating_sub(s.seen) > SILENT_MS {
+                        gone.push(s.id.clone());
+                    }
+                }
+            }
+        }
+        for id in dead {
+            ch.asks |= self.release(|a| a.session == id);
+        }
+        for id in gone {
+            self.map.remove(&id);
+            ch.asks |= self.release(|a| a.session == id);
+            ch.agents = true;
+        }
+        ch
+    }
+
+    /// Всё, что ждёт, отпустить: программа закрывается.
+    pub fn release_all(&mut self) {
+        self.release(|_| true);
+    }
+
+    pub fn agents_json(&self, can_focus: impl Fn(&Session) -> bool) -> Value {
+        let mut list: Vec<&Session> = self.map.values().filter(|s| !s.hidden).collect();
+        let rank = |s: &Session| match s.state {
+            State::Waiting => 0,
+            State::Working => 1,
+            State::Error => 2,
+            State::Done => 3,
+            State::Idle => 4,
+        };
+        list.sort_by_key(|s| (rank(s), std::cmp::Reverse(s.since)));
+        let list: Vec<Value> = list
+            .into_iter()
+            .map(|s| {
+                let mut o = json!({
+                    "id": s.id, "project": s.project, "cwd": s.cwd, "state": s.state,
+                    "since": s.since, "steps": s.steps, "subagents": s.subagents.len(),
+                    "canFocus": can_focus(s),
+                });
+                for (key, value) in [
+                    ("title", &s.title),
+                    ("action", &s.action),
+                    ("model", &s.model),
+                    ("lastMessage", &s.last_message),
+                ] {
+                    if !value.is_empty() {
+                        o[key] = json!(value);
+                    }
+                }
+                o
+            })
+            .collect();
+        json!({"type": "agents", "list": list})
+    }
+
+    pub fn asks_json(&self) -> Value {
+        let list: Vec<Value> = self
+            .asks
+            .iter()
+            .map(|a| {
+                if a.questions.is_empty() {
+                    json!({"id": a.id, "session": a.session, "project": a.project, "kind": "permission",
+                        "tool": a.tool, "text": a.text, "detail": a.detail, "danger": a.danger,
+                        "always": a.always, "expiresAt": a.expires_at})
+                } else {
+                    json!({"id": a.id, "session": a.session, "project": a.project, "kind": "question",
+                        "questions": a.questions, "expiresAt": a.expires_at})
+                }
+            })
+            .collect();
+        json!({"type": "ask", "list": list})
+    }
+
+    /// Для файла на диске: без слов человека и модели.
+    pub fn to_disk(&self) -> Value {
+        json!(self.map.values().collect::<Vec<_>>())
+    }
+
+    /// Восстановление после перезапуска. `keep` — можно ли верить, что сеанс
+    /// всё ещё занят тем же, чем при закрытии программы.
+    pub fn restore(&mut self, saved: Vec<Session>, lang: Lang, keep: impl Fn(&Session) -> bool) {
+        for mut s in saved.into_iter().take(MAX_SESSIONS) {
+            if matches!(s.state, State::Working | State::Waiting) && !keep(&s) {
+                s.state = State::Idle;
+                s.action = lang.t("Простаивает", "Idle").into();
+            }
+            self.map.insert(s.id.clone(), s);
+        }
+    }
+}
+
+/// Процесс самого Claude Code среди родителей хука.
+fn session_pid(procs: &[Proc]) -> Option<u32> {
+    procs
+        .iter()
+        .find(|p| {
+            let n = p.name.to_lowercase();
+            let n = n.rsplit('/').next().unwrap_or(&n);
+            n.starts_with("claude") || n.starts_with("node")
+        })
+        .or_else(|| procs.first())
+        .map(|p| p.pid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use maestro_hook::build_request;
+    use std::sync::mpsc::channel;
+
+    fn req(at: u64, v: Value) -> Request {
+        let procs = vec![Proc { pid: 77, name: "claude.exe".into() }];
+        build_request("event", &v, at, procs)
+    }
+
+    fn ev(name: &str, id: &str) -> Value {
+        json!({"hook_event_name": name, "session_id": id, "cwd": "C:\\p\\Voxly"})
+    }
+
+    fn state(s: &Sessions, id: &str) -> Option<State> {
+        s.map.get(id).map(|x| x.state)
+    }
+
+    #[test]
+    fn late_events_do_not_revive_a_finished_turn() {
+        let mut s = Sessions::new(1);
+        s.apply(&req(10, ev("UserPromptSubmit", "a")), Lang::Ru, 10);
+        s.apply(&req(30, ev("Stop", "a")), Lang::Ru, 30);
+        let mut late = ev("PreToolUse", "a");
+        late["tool_name"] = json!("Read");
+        s.apply(&req(20, late), Lang::Ru, 31);
+        assert_eq!(state(&s, "a"), Some(State::Done));
+    }
+
+    #[test]
+    fn dead_process_without_session_end() {
+        let mut s = Sessions::new(1);
+        s.apply(&req(1, ev("UserPromptSubmit", "busy")), Lang::Ru, 1);
+        s.apply(&req(2, ev("SessionStart", "quiet")), Lang::Ru, 2);
+        let (tx, rx) = channel();
+        let mut ask = ev("PermissionRequest", "busy");
+        ask["tool_name"] = json!("Bash");
+        ask["tool_input"] = json!({"command": "ls"});
+        let r = req(3, ask);
+        s.apply(&r, Lang::Ru, 3);
+        assert!(s.ask(&r, tx, Lang::Ru, 3).is_some());
+        let ch = s.tick(|_| false, Lang::Ru, 100);
+        assert!(ch.agents);
+        assert_eq!(state(&s, "busy"), Some(State::Error));
+        assert_eq!(state(&s, "quiet"), None);
+        s.tick(|_| false, Lang::Ru, 100 + BROKEN_MS + 1);
+        assert!(s.map.is_empty() && s.asks.is_empty());
+        assert_eq!(rx.try_recv().map(|r| r.decision).ok().as_deref(), Some("pass"));
+    }
+
+    #[test]
+    fn expired_ask_is_released() {
+        let mut s = Sessions::new(1);
+        let mut ask = ev("PermissionRequest", "a");
+        ask["tool_name"] = json!("Bash");
+        ask["tool_input"] = json!({"command": "rm -rf x"});
+        ask["permission_suggestions"] = json!([{"type": "addRules", "behavior": "allow",
+            "rules": [{"toolName": "Bash", "ruleContent": "rm -rf x"}], "destination": "localSettings"}]);
+        let r = req(1, ask);
+        s.apply(&r, Lang::Ru, 1);
+        let (tx, rx) = channel();
+        s.ask(&r, tx, Lang::Ru, 1);
+        assert!(s.asks[0].danger && !s.asks[0].always);
+        assert!(s.tick(|_| true, Lang::Ru, 1 + WAIT_SECS * 1000).asks);
+        assert_eq!(rx.try_recv().map(|r| r.decision).ok().as_deref(), Some("pass"));
+    }
+
+    #[test]
+    fn request_and_answer_text_never_reach_the_disk() {
+        let mut s = Sessions::new(1);
+        let mut p = ev("UserPromptSubmit", "a");
+        p["prompt"] = json!("СЕКРЕТНАЯ-ПРОСЬБА");
+        s.apply(&req(1, p), Lang::Ru, 1);
+        let mut t = ev("PreToolUse", "a");
+        t["tool_name"] = json!("Bash");
+        t["tool_input"] = json!({"command": "echo СЕКРЕТНАЯ-КОМАНДА", "description": "СЕКРЕТНОЕ-ЗАЧЕМ"});
+        s.apply(&req(2, t), Lang::Ru, 2);
+        let mut stop = ev("Stop", "a");
+        stop["last_assistant_message"] = json!("СЕКРЕТНЫЙ-ОТВЕТ");
+        s.apply(&req(3, stop), Lang::Ru, 3);
+        let disk = s.to_disk().to_string();
+        assert!(!disk.contains("СЕКРЕТН"), "{disk}");
+        let saved: Vec<Session> = serde_json::from_str(&disk).unwrap();
+        let mut again = Sessions::new(2);
+        again.restore(saved, Lang::Ru, |_| false);
+        assert_eq!(state(&again, "a"), Some(State::Done));
+    }
+
+    #[test]
+    fn old_events_change_nothing() {
+        let mut s = Sessions::new(1);
+        s.apply(&req(10, ev("UserPromptSubmit", "a")), Lang::Ru, 10);
+        s.apply(&req(30, ev("Stop", "a")), Lang::Ru, 30);
+        // Опоздавшая просьба человека того же хода не оживляет сеанс.
+        s.apply(&req(20, ev("UserPromptSubmit", "a")), Lang::Ru, 31);
+        assert_eq!(state(&s, "a"), Some(State::Done));
+        // Старый Stop не снимает новую просьбу.
+        let mut ask = ev("PermissionRequest", "a");
+        ask["tool_name"] = json!("Bash");
+        ask["tool_input"] = json!({"command": "ls"});
+        let r = req(50, ask);
+        s.apply(&r, Lang::Ru, 50);
+        let (tx, _rx) = channel();
+        s.ask(&r, tx, Lang::Ru, 50);
+        s.apply(&req(40, ev("Stop", "a")), Lang::Ru, 51);
+        assert_eq!((s.asks.len(), state(&s, "a")), (1, Some(State::Waiting)));
+        // Помощник, уже закончивший, и закрытый сеанс не возвращаются.
+        let mut helper = ev("SubagentStart", "a");
+        helper["agent_id"] = json!("h");
+        let mut over = helper.clone();
+        over["hook_event_name"] = json!("SubagentStop");
+        s.apply(&req(70, over), Lang::Ru, 70);
+        s.apply(&req(60, helper), Lang::Ru, 71);
+        assert!(s.map["a"].subagents.is_empty());
+        s.apply(&req(80, ev("SessionEnd", "a")), Lang::Ru, 80);
+        s.apply(&req(75, ev("PreToolUse", "a")), Lang::Ru, 81);
+        assert!(s.map.is_empty() && s.asks.is_empty());
+    }
+}

@@ -1,0 +1,619 @@
+//! Maestro core runtime: window, tray, media, audio bands, HUD, shelf, settings, updater, AgentsPort.
+mod agents_port;
+mod audio_dsp;
+mod colors;
+mod log;
+#[cfg(target_os = "macos")]
+#[path = "mac/mod.rs"]
+pub mod platform;
+#[cfg(windows)]
+#[path = "win/mod.rs"]
+pub mod platform;
+mod settings;
+mod shape;
+mod shelf;
+mod updates;
+
+use agents_port::{Config as AgentsConfig, Hub};
+use serde_json::{json, Value};
+use settings::Settings;
+use shape::IslandShape;
+use shelf::Shelf;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+pub struct Core {
+    pub dir: PathBuf,
+    pub settings: Mutex<Settings>,
+    pub shelf: Mutex<Shelf>,
+    pub shape: Mutex<IslandShape>,
+    pub shown: Mutex<bool>,
+    pub hidden_by_user: Mutex<bool>,
+    pub scale: Mutex<f64>,
+    pub agents: Hub,
+    pub autostart_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+}
+
+pub fn emit_maestro(app: &AppHandle, payload: Value) {
+    let _ = app.emit("maestro", payload);
+}
+
+fn overlay_hwnd(win: &WebviewWindow) -> Option<isize> {
+    #[cfg(windows)]
+    {
+        win.hwnd().ok().map(|h| h.0 as isize)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        win.ns_window().ok().map(|p| p as isize)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = win;
+        None
+    }
+}
+
+fn apply_window_position(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("island") else {
+        return;
+    };
+    let Some(hwnd) = overlay_hwnd(&win) else {
+        return;
+    };
+    let screen_mode = app.state::<Core>().settings.lock().unwrap().screen.clone();
+    let scale_hint = win.scale_factor().unwrap_or(1.0);
+    let m = platform::window::position_overlay(hwnd, &screen_mode, scale_hint);
+    *app.state::<Core>().scale.lock().unwrap() = m.scale;
+    let shown = *app.state::<Core>().shown.lock().unwrap();
+    emit_maestro(
+        app,
+        json!({
+            "type": "window",
+            "state": if shown { "shown" } else { "hidden" },
+            "scale": m.scale,
+            "screen": {
+                "w": (m.w as f64 / m.scale).round() as i32,
+                "h": (m.h as f64 / m.scale).round() as i32
+            }
+        }),
+    );
+}
+
+fn set_island_visible(app: &AppHandle, visible: bool) {
+    let core = app.state::<Core>();
+    let prev = {
+        let mut s = core.shown.lock().unwrap();
+        let p = *s;
+        *s = visible;
+        p
+    };
+    if let Some(win) = app.get_webview_window("island") {
+        if let Some(hwnd) = overlay_hwnd(&win) {
+            if visible {
+                platform::window::show_noactivate(hwnd);
+            } else {
+                platform::window::hide(hwnd);
+            }
+        }
+    }
+    platform::audio::set_visible(visible);
+    if prev != visible {
+        let scale = *core.scale.lock().unwrap();
+        let screen_mode = core.settings.lock().unwrap().screen.clone();
+        let m = platform::window::target_monitor_metrics(&screen_mode, scale);
+        emit_maestro(
+            app,
+            json!({
+                "type": "window",
+                "state": if visible { "shown" } else { "hidden" },
+                "scale": scale,
+                "screen": {
+                    "w": (m.w as f64 / scale).round() as i32,
+                    "h": (m.h as f64 / scale).round() as i32
+                }
+            }),
+        );
+    }
+}
+
+fn toggle_island_by_user(app: &AppHandle) {
+    let next_hidden = {
+        let core = app.state::<Core>();
+        let mut h = core.hidden_by_user.lock().unwrap();
+        *h = !*h;
+        *h
+    };
+    set_island_visible(app, !next_hidden);
+}
+
+/// Занимает клавиши из настроек; о занятых другой программой говорит в острове.
+fn register_hotkeys(app: &AppHandle) -> Option<String> {
+    let (toggle, allow, deny) = {
+        let core = app.state::<Core>();
+        let s = core.settings.lock().unwrap();
+        (s.hotkey_toggle.clone(), s.hotkey_allow.clone(), s.hotkey_deny.clone())
+    };
+    let answer = |what: &'static str| {
+        let app = app.clone();
+        Box::new(move || emit_maestro(&app, json!({ "type": "hotkey", "action": what }))) as platform::hotkey::Press
+    };
+    let handle = app.clone();
+    let failed = platform::hotkey::register(vec![
+        (toggle, Box::new(move || toggle_island_by_user(&handle))),
+        (allow, answer("allow")),
+        (deny, answer("deny")),
+    ]);
+    if failed.is_empty() {
+        return None;
+    }
+    let text = failed.join(". ");
+    log::log(&format!("hotkeys: {text}"));
+    emit_maestro(
+        app,
+        json!({ "type": "error", "text": text, "action": { "label": "Открыть настройки", "cmd": "openSettings" } }),
+    );
+    Some(text)
+}
+
+/// Настройки для интерфейса; подключение к Claude Code берём из самих настроек Claude, а не из памяти.
+fn settings_value(core: &Core) -> Value {
+    let mut v = core.settings.lock().unwrap().to_contract_value();
+    v["claudeConnected"] = json!(core.agents.claude_connected());
+    v
+}
+
+fn emit_settings(app: &AppHandle) {
+    emit_maestro(app, json!({ "type": "settings", "value": settings_value(&app.state::<Core>()) }));
+}
+
+fn open_settings(app: &AppHandle, section: Option<&str>) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("settings") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    let page = match section {
+        Some(s) if s.chars().all(|c| c.is_ascii_alphanumeric()) => format!("settings.html#{s}"),
+        _ => "settings.html".into(),
+    };
+    let win = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App(page.into()));
+    // У окон с общей папкой WebView2 доводы запуска обязаны совпадать, иначе второе не откроется.
+    #[cfg(windows)]
+    let win = match app.config().app.windows.first().and_then(|w| w.additional_browser_args.clone()) {
+        Some(args) => win.additional_browser_args(&args),
+        None => win,
+    };
+    win
+        .title("Maestro")
+        .inner_size(860.0, 620.0)
+        .min_inner_size(640.0, 480.0)
+        .center()
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+fn emit_all_snapshots(app: &AppHandle) {
+    let core = app.state::<Core>();
+    let settings_val = settings_value(&core);
+    let shelf_val = core.shelf.lock().unwrap().snapshot_event();
+    let scale = *core.scale.lock().unwrap();
+    let shown = *core.shown.lock().unwrap();
+    let screen_mode = core.settings.lock().unwrap().screen.clone();
+    let m = platform::window::target_monitor_metrics(&screen_mode, scale);
+
+    emit_maestro(app, json!({ "type": "settings", "value": settings_val }));
+    emit_maestro(app, shelf_val);
+    emit_maestro(app, platform::media::last_snapshot());
+    emit_maestro(
+        app,
+        json!({
+            "type": "window",
+            "state": if shown { "shown" } else { "hidden" },
+            "scale": scale,
+            "screen": {
+                "w": (m.w as f64 / scale).round() as i32,
+                "h": (m.h as f64 / scale).round() as i32
+            }
+        }),
+    );
+    emit_maestro(app, app.state::<updates::Updates>().event_snapshot());
+}
+
+#[tauri::command]
+async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
+    let args = args.unwrap_or_else(|| json!({}));
+
+    if agents_port::is_agent_command(&name) {
+        let answer = app.state::<Core>().agents.command(&name, args);
+        if name.starts_with("claude.") {
+            emit_settings(&app);
+        }
+        return answer;
+    }
+
+    match name.as_str() {
+        "ready" => {
+            emit_all_snapshots(&app);
+            app.state::<Core>().agents.command("ready", json!({}));
+            json!({ "ok": true })
+        }
+        "shape" => {
+            let w = args.get("w").and_then(|v| v.as_f64()).unwrap_or(180.0);
+            let h = args.get("h").and_then(|v| v.as_f64()).unwrap_or(36.0);
+            let r = args.get("r").and_then(|v| v.as_f64()).unwrap_or(18.0);
+            let sh = IslandShape { w, h, r };
+            *app.state::<Core>().shape.lock().unwrap() = sh;
+            json!({ "ok": true })
+        }
+        "mode" => {
+            let open = args
+                .get("open")
+                .and_then(|v| v.as_str())
+                .map(|s| s == "open")
+                .unwrap_or(false);
+            if let Some(win) = app.get_webview_window("island") {
+                if let Some(hwnd) = overlay_hwnd(&win) {
+                    platform::window::set_mode_focus(hwnd, open);
+                }
+            }
+            json!({ "ok": true })
+        }
+        "bands" => {
+            let on = args.get("on").and_then(|v| v.as_bool()).unwrap_or(false);
+            platform::audio::set_wanted(on);
+            json!({ "ok": true })
+        }
+        "media.toggle" | "media.next" | "media.prev" | "media.seek" | "media.volume"
+        | "media.select" => platform::media::handle_command(&name, &args),
+        "shelf.add" => {
+            let paths: Vec<String> = args
+                .get("paths")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let snap = {
+                let core = app.state::<Core>();
+                let mut shelf = core.shelf.lock().unwrap();
+                shelf.add_paths(paths);
+                shelf.snapshot_event()
+            };
+            emit_maestro(&app, snap);
+            json!({ "ok": true })
+        }
+        "shelf.remove" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let (removed, snap) = {
+                let core = app.state::<Core>();
+                let mut shelf = core.shelf.lock().unwrap();
+                let r = shelf.remove(id);
+                (r, shelf.snapshot_event())
+            };
+            emit_maestro(&app, snap);
+            json!({ "ok": removed })
+        }
+        "shelf.copyPath" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let path = app
+                .state::<Core>()
+                .shelf
+                .lock()
+                .unwrap()
+                .get(id)
+                .map(|i| i.path.clone());
+            let Some(path) = path else {
+                return json!({ "ok": false, "error": "Файл не найден на полке" });
+            };
+            match platform::shelf_os::copy_path(&path) {
+                Ok(()) => json!({ "ok": true }),
+                Err(e) => json!({ "ok": false, "error": e }),
+            }
+        }
+        "shelf.dragOut" => {
+            let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let path = app
+                .state::<Core>()
+                .shelf
+                .lock()
+                .unwrap()
+                .get(id)
+                .map(|i| i.path.clone());
+            let Some(path) = path else {
+                return json!({ "ok": false, "error": "Файл не найден на полке" });
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            let started = app.run_on_main_thread(move || {
+                let _ = tx.send(platform::shelf_os::drag_out(&path));
+            });
+            let done = match started {
+                Ok(()) => tauri::async_runtime::spawn_blocking(move || rx.recv()).await.ok().and_then(Result::ok),
+                Err(_) => None,
+            };
+            match done.unwrap_or_else(|| Err("Не удалось перетащить файл".into())) {
+                Ok(()) => json!({ "ok": true }),
+                Err(e) => json!({ "ok": false, "error": e }),
+            }
+        }
+        "settings.set" => {
+            let Some(key) = args.get("key").and_then(|v| v.as_str()) else {
+                return json!({ "ok": false, "error": "Не указана настройка" });
+            };
+            let val = args.get("value").cloned().unwrap_or(Value::Null);
+            let mut warn_msg: Option<String> = None;
+            let (autostart_val, screen_changed, hotkey_changed) = {
+                let core = app.state::<Core>();
+                let mut s = core.settings.lock().unwrap();
+                if let Err(e) = s.set_key(key, val) {
+                    return json!({ "ok": false, "error": e });
+                }
+                let _ = s.save_to(&core.dir);
+                (
+                    s.autostart,
+                    key == "screen",
+                    key.starts_with("hotkey"),
+                )
+            };
+            if key == "autostart" {
+                if let Err(e) = platform::autostart::set_autostart(autostart_val) {
+                    warn_msg = Some(e);
+                }
+                if let Some(item) = app.state::<Core>().autostart_item.lock().unwrap().as_ref() {
+                    let _ = item.set_checked(autostart_val);
+                }
+            }
+            if screen_changed {
+                apply_window_position(&app);
+            }
+            if hotkey_changed {
+                warn_msg = register_hotkeys(&app);
+            }
+            if matches!(key, "language" | "modesDir" | "boardDir" | "openChat") {
+                let core = app.state::<Core>();
+                let (modes, board, lang, open_chat) = {
+                    let s = core.settings.lock().unwrap();
+                    (PathBuf::from(&s.modes_dir), PathBuf::from(&s.board_dir), s.language.clone(), s.open_chat)
+                };
+                core.agents.reconfigure(modes, board, &lang, open_chat);
+            }
+            emit_settings(&app);
+            if let Some(w) = warn_msg {
+                json!({ "ok": true, "warning": w })
+            } else {
+                json!({ "ok": true })
+            }
+        }
+        "openSettings" => {
+            match open_settings(&app, args.get("section").and_then(Value::as_str)) {
+                Ok(()) => json!({ "ok": true }),
+                Err(e) => json!({ "ok": false, "error": e }),
+            }
+        }
+        "update.check" => updates::check(app).await,
+        "update.install" => updates::install(&app),
+        "quit" => {
+            shut_down(&app);
+            app.exit(0);
+            json!({ "ok": true })
+        }
+        _ => json!({ "ok": false, "error": format!("Неизвестная команда: {name}") }),
+    }
+}
+
+fn shut_down(app: &AppHandle) {
+    platform::hotkey::unregister();
+    platform::audio::set_wanted(false);
+    app.state::<Core>().agents.stop();
+}
+
+/// Windows перезапустила рисование экрана (сбой видеокарты): прозрачное окно после этого чернеет.
+/// Сразу прячем остров, ждём, пока экран успокоится и режим закончит работу, и начинаем заново.
+#[cfg(windows)]
+fn on_screen_crash(app: &AppHandle) {
+    log::log("dwm restarted: hiding the island and restarting");
+    set_island_visible(app, false);
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(6));
+        if !app.state::<Core>().agents.busy() {
+            break;
+        }
+    }
+    shut_down(app);
+    app.restart();
+}
+
+fn setup_tray(app: &AppHandle, autostart: bool) -> tauri::Result<()> {
+    let settings_item = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
+    let toggle_item = MenuItem::with_id(app, "toggle", "Показать / скрыть остров", true, None::<&str>)?;
+    let autostart_item =
+        CheckMenuItem::with_id(app, "autostart", "Автозапуск", true, autostart, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let restart_item = MenuItem::with_id(app, "restart", "Перезапустить", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&toggle_item, &settings_item, &autostart_item, &sep, &restart_item, &quit_item])?;
+
+    *app.state::<Core>().autostart_item.lock().unwrap() = Some(autostart_item.clone());
+
+    let mut builder = TrayIconBuilder::new()
+        .menu(&menu)
+        .tooltip("Maestro")
+        .on_menu_event(|app, ev| match ev.id().as_ref() {
+            "toggle" => toggle_island_by_user(app),
+            "settings" => {
+                let app = app.clone();
+                std::thread::spawn(move || open_settings(&app, None));
+            }
+            "autostart" => {
+                let next = {
+                    let core = app.state::<Core>();
+                    let mut s = core.settings.lock().unwrap();
+                    s.autostart = !s.autostart;
+                    let _ = s.save_to(&core.dir);
+                    s.autostart
+                };
+                if let Err(e) = platform::autostart::set_autostart(next) {
+                    emit_maestro(app, json!({ "type": "error", "text": e }));
+                }
+                if let Some(item) = app.state::<Core>().autostart_item.lock().unwrap().as_ref() {
+                    let _ = item.set_checked(next);
+                }
+                emit_settings(app);
+            }
+            "restart" => {
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    shut_down(&app);
+                    app.restart();
+                });
+            }
+            "quit" => {
+                shut_down(app);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, ev| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = ev
+            {
+                toggle_island_by_user(tray.app_handle());
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    let _ = builder.build(app)?;
+    Ok(())
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            set_island_visible(app, true);
+        }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![cmd])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let dir = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("maestro"));
+            log::init(dir.clone());
+            updates::Updates::init(&handle);
+
+            let settings = Settings::load_from(&dir);
+            let shelf = Shelf::load(dir.clone());
+
+            let sink_app = handle.clone();
+            let agents = Hub::start(
+                AgentsConfig {
+                    modes_dir: PathBuf::from(&settings.modes_dir),
+                    board_dir: PathBuf::from(&settings.board_dir),
+                    language: settings.language.clone(),
+                    open_chat: settings.open_chat,
+                    data_dir: dir.clone(),
+                    claude_dir: None,
+                    hook_path: None,
+                    claude_bin: None,
+                    pipe: None,
+                },
+                move |ev| emit_maestro(&sink_app, ev),
+            );
+
+            let initial_autostart = settings.autostart;
+            app.manage(Core {
+                dir,
+                settings: Mutex::new(settings),
+                shelf: Mutex::new(shelf),
+                shape: Mutex::new(IslandShape::default()),
+                shown: Mutex::new(true),
+                hidden_by_user: Mutex::new(false),
+                scale: Mutex::new(1.0),
+                agents,
+                autostart_item: Mutex::new(None),
+            });
+
+            if let Some(win) = app.get_webview_window("island") {
+                if let Some(hwnd) = overlay_hwnd(&win) {
+                    platform::window::init_overlay(hwnd);
+                    let (look, tell) = (handle.clone(), handle.clone());
+                    platform::window::watch_pointer(
+                        hwnd,
+                        move || {
+                            let core = look.state::<Core>();
+                            let shown = *core.shown.lock().unwrap();
+                            let shape = *core.shape.lock().unwrap();
+                            let scale = *core.scale.lock().unwrap();
+                            shown.then_some((shape, scale))
+                        },
+                        move |inside| emit_maestro(&tell, json!({ "type": "pointer", "inside": inside })),
+                    );
+                }
+            }
+            apply_window_position(&handle);
+            let _ = setup_tray(&handle, initial_autostart);
+
+            register_hotkeys(&handle);
+
+            // Display/sleep/TaskbarCreated + event-driven fullscreen watcher
+            let disp_app = handle.clone();
+            let fs_app = handle.clone();
+            platform::window::spawn_system_watcher(
+                move || {
+                    apply_window_position(&disp_app);
+                },
+                move |is_fullscreen| {
+                    let core = fs_app.state::<Core>();
+                    let hide_fs = core.settings.lock().unwrap().hide_fullscreen;
+                    let hidden_user = *core.hidden_by_user.lock().unwrap();
+                    if hide_fs && !hidden_user {
+                        set_island_visible(&fs_app, !is_fullscreen);
+                        if !is_fullscreen {
+                            apply_window_position(&fs_app);
+                        }
+                    }
+                },
+            );
+
+            #[cfg(windows)]
+            {
+                let crash_app = handle.clone();
+                platform::window::watch_dwm(move || on_screen_crash(&crash_app));
+            }
+
+            // Audio spectrum capture (only runs when bands{on:true} && playing && visible)
+            let bands_app = handle.clone();
+            platform::audio::init(move |ev| {
+                emit_maestro(&bands_app, ev);
+            });
+
+            // Media sessions & per-app volume
+            let media_app = handle.clone();
+            platform::media::start(
+                move |snap| emit_maestro(&media_app, snap),
+                move |playing, pid| platform::audio::set_playback(playing, pid),
+            );
+
+            // Event-driven HUD (volume, mute, mic, device, battery)
+            let hud_app = handle.clone();
+            platform::hud::start(move |ev| {
+                emit_maestro(&hud_app, ev);
+            });
+
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Maestro");
+}

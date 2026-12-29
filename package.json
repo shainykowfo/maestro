@@ -1,0 +1,15 @@
+{
+  "name": "maestro",
+  "version": "0.2.0",
+  "description": "An island at the top of the screen for your Claude Code chats and your music",
+  "private": true,
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6"
+  }
+}

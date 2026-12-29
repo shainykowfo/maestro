@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<title>Maestro Media Test</title>
+<style>
+  body { background: #111; color: #fff; font: 15px system-ui, sans-serif; padding: 24px; }
+  button { font: inherit; padding: 8px 14px; margin-right: 8px; cursor: pointer; }
+  pre { background: #000; padding: 12px; border-radius: 8px; }
+</style>
+</head>
+<body>
+  <h2>Maestro live mediaSession test (3 tracks)</h2>
+  <p>Track: <strong id="t">-</strong></p>
+  <button id="prev">Prev</button>
+  <button id="toggle">Play / Pause</button>
+  <button id="next">Next</button>
+  <audio id="audio" controls></audio>
+  <pre id="log"></pre>
+<script>
+  const tracks = [
+    { title: "Test Track One", artist: "Maestro Lab", album: "Suite A", freq: 330, color: "#cc2244" },
+    { title: "Test Track Two", artist: "Maestro Lab", album: "Suite B", freq: 440, color: "#2266cc" },
+    { title: "Test Track Three", artist: "Maestro Lab", album: "Suite C", freq: 550, color: "#22aa66" },
+  ];
+  let idx = 0;
+  const audio = document.getElementById("audio");
+  const logEl = document.getElementById("log");
+  function log(msg) {
+    logEl.textContent = `${new Date().toISOString()} ${msg}\n` + logEl.textContent;
+  }
+  function makeWavUrl(freq, secs = 8, sr = 22050) {
+    const n = secs * sr;
+    const buf = new ArrayBuffer(44 + n * 2);
+    const v = new DataView(buf);
+    const wr = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    wr(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); wr(8, "WAVE");
+    wr(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    wr(36, "data"); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) {
+      const s = Math.sin(2 * Math.PI * freq * i / sr) * 0.25;
+      v.setInt16(44 + i * 2, Math.max(-32767, Math.min(32767, Math.round(s * 32767))), true);
+    }
+    return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+  }
+  function makeCoverUrl(color, label) {
+    const c = document.createElement("canvas");
+    c.width = 256; c.height = 256;
+    const g = c.getContext("2d");
+    g.fillStyle = color; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = "rgba(255,255,255,0.22)"; g.beginPath(); g.arc(128, 128, 80, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#fff"; g.font = "bold 40px sans-serif"; g.textAlign = "center"; g.fillText(label, 128, 142);
+    return c.toDataURL("image/png");
+  }
+  function load(i, autoplay = false) {
+    idx = (i + tracks.length) % tracks.length;
+    const tr = tracks[idx];
+    document.getElementById("t").textContent = tr.title;
+    audio.src = makeWavUrl(tr.freq);
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: tr.title,
+        artist: tr.artist,
+        album: tr.album,
+        artwork: [{ src: makeCoverUrl(tr.color, String(idx + 1)), sizes: "256x256", type: "image/png" }],
+      });
+    }
+    if (autoplay) audio.play().catch(e => log("play err: " + e));
+    log("loaded " + tr.title);
+  }
+  if ("mediaSession" in navigator) {
+    navigator.mediaSession.setActionHandler("play", () => { audio.play(); log("action: play"); });
+    navigator.mediaSession.setActionHandler("pause", () => { audio.pause(); log("action: pause"); });
+    navigator.mediaSession.setActionHandler("nexttrack", () => { load(idx + 1, true); log("action: next"); });
+    navigator.mediaSession.setActionHandler("previoustrack", () => { load(idx - 1, true); log("action: prev"); });
+    navigator.mediaSession.setActionHandler("seekto", (d) => { audio.currentTime = d.seekTime || 0; log("action: seek " + d.seekTime); });
+  }
+  document.getElementById("prev").onclick = () => load(idx - 1, true);
+  document.getElementById("next").onclick = () => load(idx + 1, true);
+  document.getElementById("toggle").onclick = () => audio.paused ? audio.play() : audio.pause();
+  load(0, false);
+</script>
+</body>
+</html>

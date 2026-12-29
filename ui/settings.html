@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки Maestro</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<div class="win">
+	<nav class="side" aria-label="Разделы настроек">
+		<div class="brand">Maestro</div>
+		<button class="nav active" type="button" data-sec="general"></button>
+		<button class="nav" type="button" data-sec="island"></button>
+		<button class="nav" type="button" data-sec="music"></button>
+		<button class="nav" type="button" data-sec="claude"></button>
+		<button class="nav" type="button" data-sec="modes"></button>
+		<button class="nav" type="button" data-sec="keys"></button>
+		<button class="nav" type="button" data-sec="about"></button>
+		<div class="side-foot"><span class="saved" id="savedBadge" hidden></span></div>
+	</nav>
+	<main class="content" id="content"></main>
+</div>
+<script src="js/i18n.js"></script>
+<script src="js/mock.js"></script>
+<script src="js/bridge.js"></script>
+<script src="js/settings.js"></script>
+</body>
+</html>
