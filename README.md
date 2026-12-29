@@ -1,8 +1,8 @@
-![Maestro: an island with three Claude Code chats and a music player](docs/media/cover.webp)
+![Maestro: a pixel studio where each Claude Code chat sits at its own desk](docs/media/cover.webp)
 
 # Maestro
 
-An island at the top of your Windows screen for Claude Code and music. It shows which chat is working, which one waits for you and which one is done, and lets you answer without switching windows.
+A small studio at the top of your Windows screen, where every Claude Code chat has a desk. You see who is working, who waits for you and who is done, and you answer without switching windows. It also controls your music.
 
 **[Download](https://github.com/shainykowfo/maestro/releases/latest)** · Windows 10/11 · free, MIT · English and Russian
 
@@ -10,23 +10,46 @@ An island at the top of your Windows screen for Claude Code and music. It shows 
 
 ![A permission request and a finished chat](docs/media/answer.webp)
 
-- **You see who waits for you.** Every open Claude Code chat gets its own pixel person. They type while Claude works, raise a hand when it needs you and sit down with a coffee when it is done.
+- **You see who waits for you.** Each chat is a person at a desk. They type while Claude works, stand up and raise a hand when it needs you, and take a coffee to the sofa when it is done. Subagents show up as small robots on the desk. Click anyone to open that chat.
 - **You answer in the island.** Allow or deny a command, or pick an answer to Claude's question. If you do nothing, Claude Code asks in its own window as usual.
 - **It is careful with risky commands.** Deleting files, rewriting git history or sending data out never gets an "Always" button.
 - **It tells you when a chat is done.** A card shows how long it took and the last message. One click opens the chat.
-- **Your limits are in view.** The 5-hour and weekly usage of your Claude plan is in the corner.
+- **Your limits are in view.** The 5-hour and weekly usage of your Claude plan is in the corner, on the studio's wall clock and in the folded island. Claude Code reports these numbers only from the terminal, so they appear once you have used it there.
 
 ![The island at rest, and the player when you hover](docs/media/island.webp)
 
 - **Music from any player.** Spotify, YouTube in the browser, anything that reports to Windows. Cover, progress, controls, volume, and bars that move with the actual sound.
-- **Small things.** A shelf that holds files while you switch windows, a timer, and notices for volume and headphones.
+- **Modes.** Jobs you give Claude often, one Markdown file each. Click one, and the island shows its steps, the files it changed and the result, with a button to undo.
+- **Tasks and a shelf.** A list of prepared tasks from a folder you choose, and a place to hold files while you switch windows.
+- **Tools.** A timer, a quick note that goes to a Markdown file, a "keep awake" switch, processor and memory load, and how many answers Claude finished today and this week.
+- **A real day outside.** The studio's windows follow your clock: morning, dusk, night.
+
+![Modes and tools](docs/media/modes.webp)
+
 - **It stays out of the way.** It hides in fullscreen games and videos, and clicks next to it go to the window below.
+
+## Your own modes
+
+**Modes → Add three modes** creates `Documents/Maestro modes` with three examples. Each mode is one Markdown file. The top says how to run it, the text below is the job:
+
+```markdown
+---
+name: Project review
+about: Goes through the project like a new user and names three fixes
+icon: loupe
+access: read
+minutes: 15
+---
+Go through this project as someone who opens it for the first time. Read only, change nothing.
+```
+
+`access: read` only looks, `access: edit` may change files in the project. Add `folder:` to always run in one place; without it Maestro asks which project. Modes use your own Claude Code and count toward its limits.
 
 ## Keys
 
 | Action | How |
 |---|---|
-| See the player | Move the mouse to the island |
+| See the player or the studio | Move the mouse to the island |
 | Open all chats | Click the island, or `Ctrl+Alt+N` |
 | Close | `Esc`, or move the mouse away |
 | Allow or deny a request with the keyboard | Set your own keys in Settings |

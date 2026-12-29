@@ -121,6 +121,8 @@
 		keys: ["#ffb340", '<rect x="3" y="6.5" width="18" height="11" rx="2.5"/><path d="M7 10.5h.01M11 10.5h.01M15 10.5h.01M8 14h8"/>'],
 		about: ["#30d158", '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/>'],
 	};
+	var scene = null;
+	$(".brand").prepend(window.MaestroPeople.person("maestro", "working", 34));
 	function renderNav() {
 		var map = {
 			general: t("sGeneral"),
@@ -154,7 +156,19 @@
 		var card = document.createElement("div");
 		card.className = "group";
 		h.textContent = t("s" + section.charAt(0).toUpperCase() + section.slice(1));
-		c.append(h, card);
+		if (scene) scene.stop();
+		c.append(h);
+		if (section === "about" || section === "claude") {
+			// студия и здесь: видно, кем управляет программа
+			var banner = document.createElement("div"), O = window.MaestroOffice;
+			banner.className = "banner";
+			c.append(banner);
+			scene = new O.Office(banner);
+			scene.still = settings.reducedMotion === "on";
+			scene.set([["atlas", "working", 1], ["nova", "waiting", 0], ["pixel", "working", 0], ["mika", "done", 0], ["ori", "done", 0]].map(function (p) { return { id: p[0], pose: p[1], helpers: p[2] }; }), { five: 38, week: 19 });
+			requestAnimationFrame(function () { scene.start(); });
+		}
+		c.append(card);
 		c = card;
 		if (section === "general") {
 			add("sLang", opts("language", [["ru", "Русский"], ["en", "English"]]));
@@ -205,6 +219,7 @@
 			c.appendChild(rowEl(t("sOpenChat"), toggleEl("openChat"), t("sOpenChatSub")));
 			add("sModesDir", inputEl("modesDir", "text", true));
 			add("sBoardDir", inputEl("boardDir", "text", true));
+			add("sNotesFile", inputEl("notesFile", "text", true));
 		} else if (section === "keys") {
 			["Toggle", "Allow", "Deny"].forEach(function (k) { add("sHotkey" + k, keyBtn("hotkey" + k)); });
 		} else if (section === "about") {

@@ -4,9 +4,11 @@
 
 First public version, for Windows.
 
-- An island at the top of the screen that shows every open Claude Code chat: who works, who waits for you, who is done
+- A pixel studio at the top of the screen where every open Claude Code chat has a desk: who works, who waits for you, who is done
 - Permission requests and questions from Claude can be answered in the island
 - A card when a chat finishes, with its last message and a button that opens it
 - Music from Spotify, browsers and other players: cover, progress, controls, volume and a live equalizer
-- A shelf for files, a timer, volume and device notices
+- Modes: jobs for Claude that run from the island, with steps, changed files, a result and undo
+- A task list, a shelf for files, a timer, quick notes, keep awake, processor and memory load, answers per day
+- Volume and device notices
 - English and Russian

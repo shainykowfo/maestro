@@ -29,6 +29,8 @@ pub struct Mode {
     pub id: String,
     pub name: String,
     pub icon: String,
+    /// Одна фраза о том, что режим сделает: строка `about` в шапке файла.
+    pub about: String,
     pub color: String,
     pub folder: PathBuf,
     pub edit: bool,
@@ -78,6 +80,7 @@ pub fn parse_mode(id: &str, text: &str) -> Option<Mode> {
         // Всё, что не `edit`, — только чтение.
         edit: get("access").eq_ignore_ascii_case("edit"),
         model: if model_ok { model.to_string() } else { String::new() },
+        about: one_line(get("about"), 160),
         minutes: get("minutes").parse::<u64>().unwrap_or(15).clamp(1, 240),
         commands: get("commands")
             .split(';')
@@ -833,7 +836,7 @@ pub fn modes_json(modes: &[Mode], memory: &Memory) -> Value {
     let list: Vec<Value> = modes
         .iter()
         .map(|m| {
-            let mut o = json!({"id": m.id, "name": m.name, "icon": m.icon, "color": m.color,
+            let mut o = json!({"id": m.id, "name": m.name, "icon": m.icon, "about": m.about, "color": m.color,
                 "access": if m.edit { "edit" } else { "read" }, "minutes": m.minutes, "pick": !m.folder.is_dir()});
             if let Some(t) = memory.last_run.get(&m.id) {
                 o["lastRun"] = json!(t);

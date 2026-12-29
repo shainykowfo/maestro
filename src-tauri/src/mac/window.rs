@@ -4,7 +4,7 @@ use objc2::msg_send;
 use objc2::runtime::AnyObject;
 
 pub const OVERLAY_LOGICAL_W: f64 = 752.0;
-pub const OVERLAY_LOGICAL_H: f64 = 440.0;
+pub const OVERLAY_LOGICAL_H: f64 = 480.0;
 
 #[derive(Debug, Clone, Copy)]
 pub struct MonitorMetrics {

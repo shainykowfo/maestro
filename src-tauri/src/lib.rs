@@ -12,6 +12,7 @@ pub mod platform;
 mod settings;
 mod shape;
 mod shelf;
+mod tools;
 mod updates;
 
 use agents_port::{Config as AgentsConfig, Hub};
@@ -390,11 +391,43 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
                 json!({ "ok": true })
             }
         }
+        "modes.examples" => {
+            let (lang, dir) = {
+                let core = app.state::<Core>();
+                let mut s = core.settings.lock().unwrap();
+                let dir = tools::examples_dir();
+                if let Err(e) = tools::write_examples(&dir, &s.language) {
+                    return json!({ "ok": false, "error": e });
+                }
+                s.modes_dir = dir.to_string_lossy().into_owned();
+                let _ = s.save_to(&core.dir);
+                (s.language.clone(), dir)
+            };
+            {
+                let core = app.state::<Core>();
+                let (board, open_chat) = {
+                    let s = core.settings.lock().unwrap();
+                    (PathBuf::from(&s.board_dir), s.open_chat)
+                };
+                core.agents.reconfigure(dir, board, &lang, open_chat);
+            }
+            emit_settings(&app);
+            json!({ "ok": true })
+        }
         "openSettings" => {
             match open_settings(&app, args.get("section").and_then(Value::as_str)) {
                 Ok(()) => json!({ "ok": true }),
                 Err(e) => json!({ "ok": false, "error": e }),
             }
+        }
+        "awake.set" => {
+            tools::awake(args.get("on").and_then(Value::as_bool).unwrap_or(false));
+            json!({ "ok": true })
+        }
+        "system" => tools::load(),
+        "note.add" => {
+            let file = app.state::<Core>().settings.lock().unwrap().notes_file.clone();
+            tools::add_note(&file, args.get("text").and_then(Value::as_str).unwrap_or(""))
         }
         "update.check" => updates::check(app).await,
         "update.install" => updates::install(&app),
@@ -410,6 +443,7 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
 fn shut_down(app: &AppHandle) {
     platform::hotkey::unregister();
     platform::audio::set_wanted(false);
+    tools::awake(false);
     app.state::<Core>().agents.stop();
 }
 

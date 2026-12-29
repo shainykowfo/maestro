@@ -43,9 +43,9 @@
 		],
 		ask: [],
 		limits: { fiveHour: { used: 38, resetsAt: now + 2 * 3600000 }, week: { used: 19, resetsAt: now + 4 * 86400000 }, at: now },
-		modes: { list: [ { id: "self", name: "Самоулучшение", icon: "spark", color: "#7c9cff", access: "edit", minutes: 15, lastRun: now - 86400000 },
-				{ id: "review", name: "Ревизия проекта", icon: "loupe", color: "#53d18c", access: "read", minutes: 15, lastRun: 0, pick: true },
-				{ id: "useful", name: "Что полезного сделать", icon: "compass", color: "#ffb45c", access: "read", minutes: 10, lastRun: now - 5 * 86400000 },
+		modes: { list: [ { id: "self", name: "Самоулучшение", icon: "spark", about: "Находит, что мешало за последние дни, и сразу исправляет", color: "#7c9cff", access: "edit", minutes: 15, lastRun: now - 86400000 },
+				{ id: "review", name: "Ревизия проекта", icon: "loupe", about: "Смотрит проект глазами нового человека и говорит, что починить", color: "#53d18c", access: "read", minutes: 15, lastRun: 0, pick: true },
+				{ id: "useful", name: "Что полезного сделать", icon: "compass", about: "Сам выбирает самое полезное дело и доводит до готового", color: "#ffb45c", access: "read", minutes: 10, lastRun: now - 5 * 86400000 },
 			], run: null, history: [] },
 		board: [
 			{ id: "b1", title: "Voxly 0.8: скорость и имена", state: "ready", line: "Прочитай целиком и выполни C:\\tasks\\voxly.md", level: "High", report: "", at: now - 3600000 },
@@ -197,6 +197,12 @@
 				return { ok: true };
 			case "run.seen":
 				if (state.modes.run) state.modes.run.seen = true;
+				return { ok: true };
+			case "system":
+				return { ok: true, cpu: 23, mem: 61 };
+			case "awake.set":
+			case "modes.examples":
+			case "note.add":
 				return { ok: true };
 			case "run.chat":
 			case "run.open":

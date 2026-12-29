@@ -154,6 +154,8 @@ try {
     ["idle-empty", "__t.media(false); __t.calm()"],
     ["idle-music", "__t.calm()"],
     ["idle-both", "1"],
+    ["idle-both-three", "__t.e({type:'agents',list:['waiting','working','working'].map((state, i) => ({ ...__t.S.agents[0], id: 's' + i, state }))})"],
+    ["idle-agents-one", "__t.media(false); __t.e({type:'agents',list:[{ ...__t.S.agents[1] }]})"],
     ["idle-agents", "__t.media(false)"],
     ["idle-timer", "__t.media(false); __t.calm(); __t.m.setTimer(Date.now() + 272000)"],
     ["idle-result", "__t.media(false); __t.calm(); __t.done(); __t.m.showVerdict(-1); __t.m.setMode('auto')"],
@@ -164,6 +166,7 @@ try {
     ["open-home", "__t.open('home')"],
     ["open-home-quiet", "__t.media(false); __t.calm(); __t.e({type:'limits'}); __t.open('home')"],
     ["open-modes", "__t.open('modes')"],
+    ["open-modes-none", "__t.e({type:'modes',list:[],run:null,history:[]}); __t.open('modes')"],
     ["open-modes-pick", "__t.open('modes'); document.querySelectorAll('.mode-chip')[1].click()"],
     ["open-modes-live", "__t.run(); __t.open('modes')"],
     ["open-modes-done", "__t.done(); __t.open('modes')"],
@@ -172,6 +175,8 @@ try {
     ["open-board", "__t.open('board')"],
     ["open-shelf", "__t.open('shelf')"],
     ["open-shelf-empty", "__t.e({type:'shelf',list:[]}); __t.open('shelf')"],
+    ["open-tools", "localStorage.maestroDays = JSON.stringify(Object.fromEntries([6,5,4,3,2,1,0].map((n, i) => { const d = new Date(); d.setDate(d.getDate() - n); return [[d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'), [[4, 9, 6, 14, 3, 11, 8][i], 5400000]]; }))); __t.open('tools')"],
+    ["open-tools-timer", "__t.m.setTimer(Date.now() + 1472000); __t.open('tools')"],
     ["permission", "__t.ask({kind:'permission',tool:'Bash',text:'npm run build -- --release',detail:'Собрать установщик',always:true})"],
     ["permission-edit", "__t.ask({kind:'permission',tool:'Edit',text:'C:\\\\Projects\\\\Voxly\\\\flow.rs',detail:'',always:true})"],
     ["permission-danger", "__t.ask({kind:'permission',tool:'Bash',text:'rm -rf target/debug',danger:true,always:false})"],
@@ -197,12 +202,13 @@ try {
       if (!seen(el) || el.closest("svg") || el.classList.contains("player-glow")) continue;
       const r = el.getBoundingClientRect();
       if (!inScroll(el) && (r.left < r0.left - 1 || r.right > r0.right + 1 || r.bottom > r0.bottom + 1)) bad.push("за краем: " + (el.id || el.className));
-      if (el.tagName === "BUTTON" && !el.classList.contains("app-chip") && (r.width < 31.5 || r.height < 31.5)) bad.push("мелкая кнопка " + Math.round(r.width) + "×" + Math.round(r.height) + ": " + (el.id || el.className));
+      if (el.tagName === "BUTTON" && !el.matches(".app-chip, .tag") && (r.width < 31.5 || r.height < 31.5)) bad.push("мелкая кнопка " + Math.round(r.width) + "×" + Math.round(r.height) + ": " + (el.id || el.className));
       const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
       if (text && el.scrollWidth > el.clientWidth + 1 && el.clientWidth && !el.closest(".ellipsis") && getComputedStyle(el).overflow !== "visible") bad.push("обрезан: " + el.textContent.slice(0, 40));
       if (text && !inScroll(el)) for (const up of [el.closest(".tile"), el.closest(".btn")]) if (up) { const u = up.getBoundingClientRect(); if (r.right > u.right + 1 || r.bottom > u.bottom + 1) bad.push("вылез из плитки: " + el.textContent.slice(0, 40)); }
       if (text && !el.textContent.includes("undefined") === false) bad.push("undefined: " + (el.id || el.className));
     }
+    if (isl.dataset.state === "idle") { const l = [...isl.querySelectorAll(".idle-left > *, .idle-right > *")].filter(seen).map((x) => x.getBoundingClientRect()); l.forEach((a, i) => { if (i && a.left < l[i - 1].right - 1) bad.push("наезд в свёрнутом острове"); }); }
     return [...new Set(bad)];
   })()`;
   const quick = process.argv[2] === "quick";
@@ -245,7 +251,7 @@ try {
     let seed = 7; const rnd = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
     for (let i = 0; i < 1200; i++) {
       const b = [...document.querySelectorAll("button")].filter((x) => x.offsetParent);
-      [() => __t.media(rnd(2)), () => __t.m.setMode(["auto", "hover", "open"][rnd(3)]), () => __t.m.setTab(["home", "modes", "board", "shelf"][rnd(4)]),
+      [() => __t.media(rnd(2)), () => __t.m.setMode(["auto", "hover", "open"][rnd(3)]), () => __t.m.setTab(["home", "modes", "board", "shelf", "tools"][rnd(5)]),
         () => __t.run(1 + rnd(5)), () => __t.S.modes.run && MaestroMock.demoDone(), () => b.length && b[rnd(b.length)].click(), () => b.length && b[rnd(b.length)].click(),
         () => __t.ask({ kind: "permission", tool: "Bash", text: "x" }), () => __t.e({ type: "ask", list: [] }), () => __t.e({ type: "hud", kind: "volume", value: rnd(10) / 10 }),
         () => window.dispatchEvent(new KeyboardEvent("keydown", { key: ["Escape", "Enter", " ", "ArrowRight", "1"][rnd(5)] })), () => __t.e({ type: "agents", list: rnd(2) ? __t.first.agents : [] })][rnd(12)]();

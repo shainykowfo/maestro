@@ -36,7 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 pub const OVERLAY_LOGICAL_W: f64 = 752.0;
-pub const OVERLAY_LOGICAL_H: f64 = 440.0;
+pub const OVERLAY_LOGICAL_H: f64 = 480.0;
 
 static OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static PREV_HWND: AtomicIsize = AtomicIsize::new(0);

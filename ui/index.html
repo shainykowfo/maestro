@@ -56,6 +56,7 @@
 			<div class="idle-right">
 				<span class="idle-label ellipsis" id="idleLabel" hidden></span>
 				<span class="people" id="idleCrew"></span>
+				<span class="idle-limit" id="idleLimit" hidden><i></i></span>
 			</div>
 		</div>
 		<div class="view view-hover" id="viewHover">
@@ -74,33 +75,35 @@
 </div><span class="hover-meta ellipsis" id="hoverMeta"></span></div>
 				</div>
 			</div>
+			<div class="studio hover-studio" id="hoverStudio" hidden><div class="tags" id="hoverTags"></div></div>
 			<div class="hover-list" id="hoverList" hidden></div>
 		</div>
 		<div class="view view-open" id="viewOpen">
 			<div class="open-top">
 				<div class="tabs" role="tablist">
-					<button class="tab" type="button" role="tab" data-tab="home" aria-selected="false"><svg aria-hidden="true"><use href="#i-chat"/></svg><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
-					<button class="tab" type="button" role="tab" data-tab="modes" aria-selected="false"><svg aria-hidden="true"><use href="#i-wand"/></svg><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
-					<button class="tab" type="button" role="tab" data-tab="board" aria-selected="false"><svg aria-hidden="true"><use href="#i-list"/></svg><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
-					<button class="tab" type="button" role="tab" data-tab="shelf" aria-selected="false"><svg aria-hidden="true"><use href="#i-tray"/></svg><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
+					<button class="tab" type="button" role="tab" data-tab="home" aria-selected="false"><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
+					<button class="tab" type="button" role="tab" data-tab="modes" aria-selected="false"><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
+					<button class="tab" type="button" role="tab" data-tab="board" aria-selected="false"><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
+					<button class="tab" type="button" role="tab" data-tab="shelf" aria-selected="false"><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
+					<button class="tab" type="button" role="tab" data-tab="tools" aria-selected="false"><span class="tab-name"></span><span class="tab-badge" hidden></span></button>
 				</div>
 				<div class="top-right">
 					<span class="limits" id="limits"></span>
-					<button class="chip" type="button" id="btnTimer"><svg aria-hidden="true"><use href="#i-clock"/></svg><span></span></button>
-					<button class="icon-btn small" type="button" id="btnTimerStop" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
-										<button class="icon-btn small" type="button" id="btnSettings"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
+					<button class="chip on" type="button" id="btnTimer" hidden><svg aria-hidden="true"><use href="#i-clock"/></svg><span></span></button>
+					<button class="icon-btn small" type="button" id="btnSettings"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
 				</div>
 			</div>
 			<div class="pane" data-pane="home" role="tabpanel">
+				<div class="studio" id="studio"><div class="tags" id="studioTags"></div></div>
 				<div class="home-grid">
 					<section class="crew list-scroll" id="agentList"></section>
 					<section class="player" id="playerCol">
 						<div class="player-body" id="playerActive">
 							<div class="player-top">
 								<div class="art art-open" id="openArt"><svg aria-hidden="true"><use href="#i-note"/></svg></div>
-								<div class="player-side"><button class="app-chip" type="button" id="playerSwitch"></button><span class="bars live big" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+								<div class="names"><div class="t-md ellipsis" id="openTitle"></div><div class="t-sm ellipsis" id="openSub"></div><button class="app-chip" type="button" id="playerSwitch"></button></div>
+								<span class="bars live big" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
 							</div>
-							<div class="names"><div class="t-lg ellipsis" id="openTitle"></div><div class="t-sm ellipsis" id="openSub"></div></div>
 							<div class="seek-row"><span class="time js-time-cur"></span><div class="seek" role="slider" tabindex="0"><span class="seek-fill js-seek-fill"></span></div><span class="time js-time-left"></span></div>
 							<div class="player-foot">
 								<div class="controls">
@@ -118,6 +121,13 @@
 			<div class="pane" data-pane="modes" role="tabpanel"><div class="mode-chips" id="modeChips"></div><div class="run" id="run"></div></div>
 			<div class="pane" data-pane="board" role="tabpanel"><div class="list-scroll" id="boardList"></div></div>
 			<div class="pane" data-pane="shelf" role="tabpanel"><div class="list-scroll" id="shelfList"></div></div>
+			<div class="pane" data-pane="tools" role="tabpanel">
+				<div class="tools">
+					<section class="tile tool"><div class="section" id="toolTimer"></div><div class="dial" id="dial"></div><div class="presets" id="presets"></div></section>
+					<section class="tile tool"><div class="section" id="toolNote"></div><textarea class="note" id="note" maxlength="1200"></textarea><div class="actions"><span class="t-sm grow" id="noteState"></span><button class="btn btn-solid" type="button" id="btnNote"></button></div></section>
+					<section class="tile tool"><div class="section" id="toolToday"></div><div class="today" id="today"></div><div class="week" id="weekBars"></div><button class="switch" type="button" role="switch" id="awake" aria-checked="false"><span id="awakeText"></span><i></i></button><div class="load" id="load"></div></section>
+				</div>
+			</div>
 		</div>
 		<div class="view view-permission" id="viewPermission" role="alertdialog" aria-live="polite">
 			<div class="ask-head"><span class="who" id="permWho"></span><div class="names"><div class="t-lg wrap2" id="permHeadline"></div><div class="t-sm ellipsis" id="permSub"></div></div></div>
@@ -168,7 +178,7 @@
 <script src="js/color.js"></script>
 <script src="js/priority.js"></script>
 <script src="js/motion.js"></script>
-<script src="js/people.js"></script>
+<script src="js/office.js"></script>
 <script src="js/mock.js"></script>
 <script src="js/bridge.js"></script>
 <script src="js/app.js"></script>

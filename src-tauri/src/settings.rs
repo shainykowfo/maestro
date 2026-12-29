@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
-pub const SETTINGS_VERSION: u32 = 2;
+pub const SETTINGS_VERSION: u32 = 3;
 pub const SETTINGS_FILE: &str = "settings.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -35,6 +35,8 @@ pub struct Settings {
     pub open_chat: bool,
     /// Разделы «Режимы» и «Задания» в острове.
     pub modes: bool,
+    /// Куда пишется быстрая заметка; пусто — `Documents/Maestro notes.md`.
+    pub notes_file: String,
     // Legacy v1 fields accepted silently during migration
     #[serde(skip_serializing)]
     pub theme: Option<String>,
@@ -66,7 +68,8 @@ impl Default for Settings {
             reduced_motion: "system".into(),
             claude_connected: false,
             open_chat: true,
-            modes: false,
+            modes: true,
+            notes_file: String::new(),
             theme: None,
             hotkey: None,
         }
@@ -98,6 +101,10 @@ impl Settings {
                     self.hotkey_toggle = hk;
                 }
             }
+        }
+        if self.version < 3 {
+            // во второй версии режимы и задания были спрятаны
+            self.modes = true;
         }
         self.version = SETTINGS_VERSION;
         self.sanitize();
