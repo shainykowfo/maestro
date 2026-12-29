@@ -1,4 +1,4 @@
-![Maestro in 20 seconds: a request is answered in the island, a chat gets a message, files become one PDF, and the studio window shows the day](docs/media/demo.webp)
+![Maestro in 20 seconds: a request is answered in the island, a chat gets a message, files become one PDF, and the studio window shows the day](docs/media/maestro-demo.webp)
 
 # Maestro
 
