@@ -1994,16 +1994,19 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "maestro"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "agents",
  "base64 0.22.1",
  "dispatch2",
+ "flate2",
  "image",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "reqwest",
  "rustfft",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",
@@ -2013,6 +2016,7 @@ dependencies = [
  "tokio",
  "windows",
  "windows-core",
+ "zip",
 ]
 
 [[package]]
@@ -5187,6 +5191,7 @@ checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
+ "flate2",
  "getrandom 0.4.4",
  "indexmap 2.15.0",
  "libc",

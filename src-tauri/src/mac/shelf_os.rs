@@ -5,6 +5,10 @@ pub fn file_icon_data_url(_path: &str) -> Option<String> {
     None
 }
 
+pub fn copy_files(paths: &[String]) -> Result<(), String> {
+    copy_path(&paths.join("\n"))
+}
+
 pub fn copy_path(path: &str) -> Result<(), String> {
     let mut child = Command::new("/usr/bin/pbcopy")
         .stdin(std::process::Stdio::piped())

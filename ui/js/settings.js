@@ -6,7 +6,7 @@
 	var $ = function (s, r) { return (r || document).querySelector(s); };
 	var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 	var settings = {};
-	var updateInfo = { state: "none", version: "0.2.0" };
+	var updateInfo = { state: "none" }, asked = false;
 	var claudePreview = "";
 	var section = (location.hash || "").slice(1) || "general";
 	var listeningKey = null;
@@ -115,7 +115,6 @@
 	var NAV = {
 		general: ["#8e8e93", '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3M6 6l2.1 2.1M15.9 15.9 18 18M18 6l-2.1 2.1M8.1 15.9 6 18"/>'],
 		island: ["#3b9dff", '<rect x="3.5" y="6" width="17" height="12" rx="3"/><path d="M9 6v1.5a1.5 1.5 0 0 0 1.5 1.5h3A1.5 1.5 0 0 0 15 7.5V6"/>'],
-		music: ["#ff4f7b", '<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>'],
 		claude: ["#e08362", '<path d="M12 4v16M4 12h16M6.3 6.3l11.4 11.4M17.7 6.3 6.3 17.7"/>'],
 		modes: ["#8f7bff", '<path d="M12 3.5c.6 4.9 3.1 7.4 8 8-4.9.6-7.4 3.1-8 8-.6-4.9-3.1-7.4-8-8 4.9-.6 7.4-3.1 8-8z"/>'],
 		keys: ["#ffb340", '<rect x="3" y="6.5" width="18" height="11" rx="2.5"/><path d="M7 10.5h.01M11 10.5h.01M15 10.5h.01M8 14h8"/>'],
@@ -127,7 +126,6 @@
 		var map = {
 			general: t("sGeneral"),
 			island: t("sIsland"),
-			music: t("sMusic"),
 			claude: t("sClaude"),
 			modes: t("sModes"),
 			keys: t("sKeys"),
@@ -177,14 +175,12 @@
 		} else if (section === "island") {
 			add("sSkin", opts("skin", [["black", t("sSkinBlack")], ["cover", t("sSkinCover")]]));
 			add("sScreen", opts("screen", [["main", t("sScreenMain")], ["cursor", t("sScreenCursor")]]));
-			toggles([["sHideFullscreen", "hideFullscreen"], ["sHud", "hud"], ["sShelf", "shelf"]]);
+			toggles([["sHideFullscreen", "hideFullscreen"], ["sMusicToggle", "music"], ["sHud", "hud"], ["sShelf", "shelf"]]);
 			var quiet = document.createElement("div"), sep = document.createElement("span");
 			quiet.className = "quiet";
 			sep.textContent = "—";
 			quiet.append(inputEl("quietFrom", "time"), sep, inputEl("quietTo", "time"));
 			c.appendChild(rowEl(t("sQuietFrom") + " / " + t("sQuietTo"), quiet));
-		} else if (section === "music") {
-			toggles([["sMusicToggle", "music"]]);
 		} else if (section === "claude") {
 			c.appendChild(rowEl(t("sAgentsToggle"), toggleEl("agents")));
 			var status = document.createElement("span");
@@ -224,24 +220,25 @@
 			["Toggle", "Allow", "Deny"].forEach(function (k) { add("sHotkey" + k, keyBtn("hotkey" + k)); });
 		} else if (section === "about") {
 			var ver = document.createElement("span");
-			ver.className = "row-sub";
-			ver.textContent = updateInfo.version || "";
+			ver.className = "row-value";
 			var app = window.__TAURI__ && window.__TAURI__.app;
 			if (app && app.getVersion) app.getVersion().then(function (v) { ver.textContent = v; }, function () {});
+			else ver.textContent = "0.3.0";
 			c.appendChild(rowEl(t("sVersion"), ver, t("sLicense")));
+			var st = updateInfo.state, fresh = st === "available" || st === "ready";
+			var bChk = document.createElement("button");
+			bChk.type = "button"; bChk.className = fresh ? "btn btn-solid" : "btn";
+			bChk.disabled = st === "checking" || st === "downloading";
+			bChk.textContent = st === "available" ? t("updateGet", { v: updateInfo.version }) : st === "ready" ? t("updateInstall") : t("updateCheck");
+			bChk.addEventListener("click", function () { asked = true; B.invoke(fresh ? "update.install" : "update.check", {}); });
+			var note = { checking: "updateLook", offline: "updateOffline", failed: "updateFailed", none: asked ? "updateLatest" : "updateHint", available: "updateAvail", ready: "updateReady", downloading: "updateDownloading" }[st] || "updateHint";
+			c.appendChild(rowEl(t("sUpdates"), bChk, t(note, { v: updateInfo.version || "", p: Math.round((updateInfo.progress || 0) * 100) })));
 			var acts2 = document.createElement("div");
 			acts2.className = "actions-row";
-			var bChk = document.createElement("button");
-			bChk.type = "button"; bChk.className = "btn btn-solid";
-			bChk.textContent = updateInfo.state === "ready" || updateInfo.state === "available" ? t("updateInstall") : t("updateCheck");
-			bChk.addEventListener("click", function () {
-				B.invoke(updateInfo.state === "ready" || updateInfo.state === "available" ? "update.install" : "update.check", {});
-			});
 			var bQuit = document.createElement("button");
 			bQuit.type = "button"; bQuit.className = "btn";
 			bQuit.textContent = t("sQuit");
 			bQuit.addEventListener("click", function () { B.invoke("quit", {}); });
-			acts2.appendChild(bChk);
 			acts2.appendChild(bQuit);
 			c.appendChild(acts2);
 		}

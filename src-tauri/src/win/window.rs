@@ -54,6 +54,16 @@ pub struct MonitorMetrics {
     pub scale: f64,
 }
 
+/// Полоса заголовка в цвет окна: на Windows 11, на прежних остаётся системная.
+pub fn dark_caption(hwnd: isize, rgb: u32) {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE};
+    let (dark, color) = (1i32, (rgb & 0xFF) << 16 | (rgb & 0xFF00) | rgb >> 16);
+    unsafe {
+        let _ = DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as *const _, 4);
+        let _ = DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_CAPTION_COLOR, &color as *const _ as *const _, 4);
+    }
+}
+
 pub fn init_overlay(hwnd: isize) {
     OVERLAY_HWND.store(hwnd, Ordering::SeqCst);
     unsafe {

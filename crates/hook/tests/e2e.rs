@@ -197,6 +197,28 @@ fn every_event_of_one_session() {
 }
 
 #[test]
+fn words_reach_a_working_chat() {
+    let b = bench("words");
+    let say = |text: &str| b.hub.command("agent.say", json!({"session": "Voxly", "text": text}));
+    assert_eq!(say("привет")["ok"], false);
+    b.send("UserPromptSubmit", "Voxly", json!({"prompt": "Собери установщик"}));
+    b.agent("Voxly", |a| a["state"] == "working");
+    assert_eq!(say("и проверь его")["ok"], true);
+    b.agent("Voxly", |a| a["words"] == 1);
+
+    // Чат собрался закончить — получил слова и работает дальше.
+    let out: Value = serde_json::from_str(&b.send("Stop", "Voxly", json!({"last_assistant_message": "Готово"}))).unwrap();
+    assert_eq!(out["decision"], "block");
+    assert!(out["reason"].as_str().unwrap().ends_with("и проверь его"));
+    let a = b.agent("Voxly", |a| a.get("words").is_none());
+    assert_eq!(a["state"], "working");
+
+    // Второй раз сказать нечего — заканчивает как обычно.
+    assert_eq!(b.send("Stop", "Voxly", json!({"last_assistant_message": "Проверил"})), "");
+    b.agent("Voxly", |a| a["state"] == "done");
+}
+
+#[test]
 fn statusline_gives_limits() {
     let b = bench("limits");
     let input = json!({"session_id": "x", "model": {"display_name": "Haiku"}, "rate_limits": {

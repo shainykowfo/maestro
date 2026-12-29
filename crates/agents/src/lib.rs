@@ -250,10 +250,23 @@ impl Inner {
     /// Разговор с одним хуком.
     fn serve(&self, mut conn: pipe::Conn) {
         let Ok(req) = read_frame::<Request>(&mut conn) else { return };
+        let now = now_ms();
+        if req.kind == "event" && maestro_hook::is_stop(&req.event) {
+            // Чат заканчивает ответ. Есть слова человека — отдаём их, и он работает дальше.
+            let id = req.event["session_id"].as_str().unwrap_or("");
+            let mut data = self.lock();
+            if let Some(text) = data.sessions.hand_over(id, self.lang(), now) {
+                let sent = write_frame(&mut conn, &Reply { message: Some(text), ..Reply::of("say") }).is_ok();
+                self.emit_changes(&data, &Changes { agents: true, asks: false });
+                drop(data);
+                if sent {
+                    return conn.finish();
+                }
+            }
+        }
         if write_frame(&mut conn, &Reply::of("ok")).is_err() && req.wait {
             return;
         }
-        let now = now_ms();
         if req.kind == "statusline" {
             self.statusline(&req.event, now);
             return conn.finish();
@@ -483,6 +496,13 @@ impl Inner {
             return no(lang.t("Такого сеанса уже нет", "That session is gone"));
         };
         match name {
+            "agent.say" => match data.sessions.say(id, args["text"].as_str().unwrap_or(""), lang) {
+                Ok(()) => {
+                    self.emit_changes(&data, &Changes { agents: true, asks: false });
+                    ok()
+                }
+                Err(e) => no(e),
+            },
             "agent.hide" => {
                 s.hidden = true;
                 self.emit_changes(&data, &Changes { agents: true, asks: false });
@@ -863,6 +883,9 @@ impl Hub {
             stopping: AtomicBool::new(false),
             connections: AtomicUsize::new(0),
         });
+        if let Ok(t) = inner.target() {
+            let _ = claude::refresh(&t, lang);
+        }
         {
             let mut data = inner.lock();
             data.tasks = board::scan(&inner.cfg.board_dir, &data.sent);
@@ -900,7 +923,7 @@ impl Hub {
                 ok()
             }
             "ask.answer" | "ask.reply" | "ask.pass" => inner.answer(name, &args),
-            "agent.focus" | "agent.folder" | "agent.hide" => inner.agent_command(name, &args),
+            "agent.focus" | "agent.folder" | "agent.hide" | "agent.say" => inner.agent_command(name, &args),
             "claude.preview" | "claude.connect" | "claude.disconnect" => inner.claude_command(name),
             "mode.run" => inner.run_mode(args["id"].as_str().unwrap_or(""), args["folder"].as_str()),
             "mode.folders" => {

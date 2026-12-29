@@ -113,7 +113,7 @@
 		if (working) {
 			return { state: "idle", idleKind: "agents", priority: 8, item: firstAgent(agents, "working") || firstAgent(agents, "waiting"), badge: badge };
 		}
-		if (input.timerEnd > now) return { state: "idle", idleKind: "timer", priority: 9, item: null, badge: badge };
+		if (input.timerEnd > now || input.watchStart) return { state: "idle", idleKind: "timer", priority: 9, item: null, badge: badge };
 		if (badge.freshRun) return { state: "idle", idleKind: "result", priority: 9, item: run, badge: badge };
 		return { state: "idle", idleKind: "empty", priority: 9, item: null, badge: badge };
 	}

@@ -133,7 +133,7 @@ try {
     const media = (on, more) => e({ type: "media", active: "Spotify.exe", players: on ? [{ ...copy(first.media.players[0]), at: Date.now(), playing: true, ...more }] : [] });
     const reset = (skin, language) => {
       Object.assign(S, copy(first));
-      m.setTimer(0); m.setOnboardingOverlay(false); m.setUpdateOverlay(false); m.showVerdict(-1);
+      m.setTimer(0); m.setWatch('zero'); document.querySelector('[data-clock=timer]').click(); m.setOnboardingOverlay(false); m.setUpdateOverlay(false); m.showVerdict(-1);
       Object.assign(m.store, { ready: null, readyUntil: 0, hud: null, hudUntil: 0, error: null });
       m.setMode("auto"); m.setTab("home");
       e({ type: "update", state: "none" }); e({ type: "ask", list: [] });
@@ -157,6 +157,9 @@ try {
     ["idle-both-three", "__t.e({type:'agents',list:['waiting','working','working'].map((state, i) => ({ ...__t.S.agents[0], id: 's' + i, state }))})"],
     ["idle-agents-one", "__t.media(false); __t.e({type:'agents',list:[{ ...__t.S.agents[1] }]})"],
     ["idle-agents", "__t.media(false)"],
+    ["idle-agents-timer", "__t.media(false); __t.e({type:'agents',list:[{ ...__t.S.agents[1] }]}); __t.m.setTimer(Date.now() + 272000)"],
+    ["idle-both-timer", "__t.e({type:'agents',list:[{ ...__t.S.agents[1] }]}); __t.m.setTimer(Date.now() + 272000)"],
+    ["idle-music-timer", "__t.calm(); __t.m.setTimer(Date.now() + 272000)"],
     ["idle-timer", "__t.media(false); __t.calm(); __t.m.setTimer(Date.now() + 272000)"],
     ["idle-result", "__t.media(false); __t.calm(); __t.done(); __t.m.showVerdict(-1); __t.m.setMode('auto')"],
     ["hover-player", "__t.m.setMode('hover')"],
@@ -165,6 +168,7 @@ try {
     ["hover-run", "__t.run(); __t.m.setMode('hover')"],
     ["open-home", "__t.open('home')"],
     ["open-home-quiet", "__t.media(false); __t.calm(); __t.e({type:'limits'}); __t.open('home')"],
+    ["open-home-say", "__t.open('home'); document.querySelector('.crew .item-acts .icon-btn').click()"],
     ["open-modes", "__t.open('modes')"],
     ["open-modes-none", "__t.e({type:'modes',list:[],run:null,history:[]}); __t.open('modes')"],
     ["open-modes-pick", "__t.open('modes'); document.querySelectorAll('.mode-chip')[1].click()"],
@@ -174,8 +178,10 @@ try {
     ["open-modes-history", "__t.done(); __t.done(); __t.open('modes'); [...document.querySelectorAll('.run-head .btn-text')].pop().click()"],
     ["open-board", "__t.open('board')"],
     ["open-shelf", "__t.open('shelf')"],
+    ["open-shelf-full", "__t.e({type:'shelf',list:Array.from({length:9},(_, i) => ({ ...__t.S.shelf[i % 2], id: 'f' + i, name: ['photo_2026-12-29.jpg', 'Отчёт за декабрь финальный.pdf'][i % 2] }))}); __t.e({type:'agents',list:__t.S.agents.map((a) => ({ ...a, state: 'working' }))}); __t.open('shelf'); document.querySelectorAll('.file-tile')[1].classList.add('picked'); [...document.querySelectorAll('#shelfBar .btn')].at(-2).click()"],
     ["open-shelf-empty", "__t.e({type:'shelf',list:[]}); __t.open('shelf')"],
     ["open-tools", "localStorage.maestroDays = JSON.stringify(Object.fromEntries([6,5,4,3,2,1,0].map((n, i) => { const d = new Date(); d.setDate(d.getDate() - n); return [[d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'), [[4, 9, 6, 14, 3, 11, 8][i], 5400000]]; }))); __t.open('tools')"],
+    ["open-tools-watch", "__t.open('tools'); document.querySelector('[data-clock=watch]').click(); __t.m.setWatch('go')"],
     ["open-tools-timer", "__t.m.setTimer(Date.now() + 1472000); __t.open('tools')"],
     ["permission", "__t.ask({kind:'permission',tool:'Bash',text:'npm run build -- --release',detail:'Собрать установщик',always:true})"],
     ["permission-edit", "__t.ask({kind:'permission',tool:'Edit',text:'C:\\\\Projects\\\\Voxly\\\\flow.rs',detail:'',always:true})"],
@@ -185,7 +191,7 @@ try {
     ["verdict", "__t.done(); __t.m.setMode('auto'); __t.m.showVerdict(60000)"],
     ["work", "__t.run(); __t.m.setMode('auto')"],
     ["ready-chat", "MaestroPriority.CARD_MS = 60000; __t.m.store.ready = { text: 'x', took: 760000, agent: __t.S.agents.find(a => a.state === 'done') }; __t.m.store.readyUntil = Date.now() + 60000; __t.media(true)"],
-    ["ready", "__t.m.showReady('Voxly: все проверки прошли, сборка готова к установке')"],
+    ["ready", "__t.m.showLine('Voxly: все проверки прошли, сборка готова к установке')"],
     ["hud-volume", "__t.e({type:'hud',kind:'volume',value:.62})"],
     ["hud-device", "__t.e({type:'hud',kind:'device',text:'AirPods Pro'})"],
     ["error", "__t.e({type:'error',text:'Сочетание Ctrl+Alt+N уже занято другой программой',action:{label:'Открыть настройки',cmd:'openSettings'}})"],
@@ -270,6 +276,24 @@ try {
   check("волна в покое живая и просит звук", await ev(`__maestro.commandHistory.some(c => c.name === "bands" && c.args.on) && document.getAnimations().length > 0`));
   await ev(`__t.media(false); __t.calm(); 1`); await sleep(600);
   check("без музыки и работы всё стоит", (await ev("document.getAnimations().length")) === 0);
+
+  // ---------- большое окно студии ----------
+  await send("Emulation.setDeviceMetricsOverride", { width: 1164, height: 701, deviceScaleFactor: 1, mobile: false });
+  await send("Page.navigate", { url: pathToFileURL(path.join(uiDir, "studio.html")).href });
+  await sleep(1600);
+  const errsBefore = cdp.errors.length;
+  await ev(`window.__q = (s) => document.querySelector(s); window.__cmd = (n) => MaestroBridge.getHistory().filter((c) => c.name === n).pop();
+    MaestroBridge.emitMock({ type: "ask", list: [{ id: "p1", session: "sess-voxly", project: "Voxly", tool: "Bash", text: "npm run build" }] }); 1`);
+  await sleep(300);
+  const pic = await send("Page.captureScreenshot", { format: "png" });
+  fs.writeFileSync(path.join(shotsDir, "studio.png"), Buffer.from(pic.data, "base64"));
+  check("студия: карточка каждого чата, счёт дня, часы и неделя", await ev(`document.querySelectorAll(".card").length === __studio.store.agents.length && Number(__q("#dayN").textContent) > 0 && document.querySelectorAll("#hours i").length === 24 && document.querySelectorAll("#week span").length === 7`));
+  check("студия: разрешение даётся из карточки", await ev(`__q(".card.is-waiting .btn-solid").click(); JSON.stringify(__cmd("ask.answer").args) === '{"id":"p1","decision":"allow"}'`));
+  await ev(`__q(".card.is-working .btn").click(); __q(".say input").value = "проверь ещё раз"; MaestroBridge.emitMock({ type: "agents", list: __studio.store.agents }); 1`);
+  check("студия: письмо переживает обновление и уходит чату", await ev(`__q(".say input").value === "проверь ещё раз" && (__q(".say button").click(), __cmd("agent.say").args.text === "проверь ещё раз")`));
+  await ev(`MaestroBridge.emitMock({ type: "agents", list: [] }); 1`);
+  check("студия: пустая комната объясняет, что делать", await ev(`!!__q(".cards .empty") && !__q(".card")`));
+  check("студия без ошибок", cdp.errors.length === errsBefore, cdp.errors.slice(errsBefore, errsBefore + 2).join(" | "));
   const bad = checks.filter((c) => !c.ok);
   fs.writeFileSync(path.join(shotsDir, "index.html"), `<meta charset="utf-8"><style>body{background:#777;font:12px sans-serif;display:flex;flex-wrap:wrap;gap:14px}figure{margin:0}</style>` + shots.map((s) => `<figure><img src="${s.name}.png" width="${s.w / 1.5}"><figcaption>${s.name}</figcaption></figure>`).join(""));
   console.log(bad.length ? `\nНЕ ПРОШЛО: ${bad.length}` : `\nВСЕ ПРОВЕРКИ ПРОШЛИ (${checks.length}), снимков ${shots.length}`);

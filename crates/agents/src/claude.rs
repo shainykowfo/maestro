@@ -74,8 +74,9 @@ pub fn entry(t: &Target, event: &str) -> Value {
     if event == "PermissionRequest" {
         h["timeout"] = json!(600);
     } else {
-        // У Interrupt `async` не действует, он и так короткий.
-        if event != "Interrupt" {
+        // У Interrupt `async` не действует, он и так короткий. Stop отвечает сразу:
+        // если человек написал чату из Maestro, чат прочитает это и продолжит.
+        if event != "Interrupt" && event != "Stop" {
             h["async"] = json!(true);
         }
         h["timeout"] = json!(5);
@@ -475,6 +476,16 @@ pub fn disconnect(t: &Target, lang: Lang) -> Result<(), String> {
     }
     let _ = fs::remove_file(manifest_path(t));
     Ok(())
+}
+
+/// После обновления программы её записи могли стать старыми: переписываем только их.
+pub fn refresh(t: &Target, lang: Lang) -> Result<bool, String> {
+    // Записи другой копии программы (пробная сборка рядом с установленной) не трогаем.
+    let mine = read(&t.settings, lang)?.is_some_and(|b| String::from_utf8_lossy(&b).contains(&slashes(&t.hook)));
+    if !mine || !is_connected(t) || plan(t, lang)?.connected {
+        return Ok(false);
+    }
+    connect(t, lang).map(|_| true)
 }
 
 /// Есть ли в настройках наши хуки.

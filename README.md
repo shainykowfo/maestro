@@ -1,4 +1,4 @@
-![Maestro: a pixel studio where each Claude Code chat sits at its own desk](docs/media/cover.webp)
+![Maestro in 20 seconds: a request is answered in the island, a chat gets a message, files become one PDF, and the studio window shows the day](docs/media/demo.webp)
 
 # Maestro
 
@@ -11,7 +11,9 @@ A small studio at the top of your Windows screen, where every Claude Code chat h
 ![A permission request and a finished chat](docs/media/answer.webp)
 
 - **You see who waits for you.** Each chat is a person at a desk. They type while Claude works, stand up and raise a hand when it needs you, and take a coffee to the sofa when it is done. Subagents show up as small robots on the desk. Click anyone to open that chat.
-- **You answer in the island.** Allow or deny a command, or pick an answer to Claude's question. If you do nothing, Claude Code asks in its own window as usual.
+- **You answer in the island.** It opens with the exact command. Allow or deny it, or pick an answer to Claude's question. If you do nothing, Claude Code asks in its own window as usual.
+- **You write to a chat while it works.** Send a line from the island, and Claude gets it when the current answer ends, then carries on.
+- **You see how far it is.** When Claude keeps a to-do list, the chat shows it: 3 of 6, and the step it is on.
 - **It is careful with risky commands.** Deleting files, rewriting git history or sending data out never gets an "Always" button.
 - **It tells you when a chat is done.** A card shows how long it took and the last message. One click opens the chat.
 - **Your limits are in view.** The 5-hour and weekly usage of your Claude plan is in the corner, on the studio's wall clock and in the folded island. Claude Code reports these numbers only from the terminal, so they appear once you have used it there.
@@ -20,13 +22,20 @@ A small studio at the top of your Windows screen, where every Claude Code chat h
 
 - **Music from any player.** Spotify, YouTube in the browser, anything that reports to Windows. Cover, progress, controls, volume, and bars that move with the actual sound.
 - **Modes.** Jobs you give Claude often, one Markdown file each. Click one, and the island shows its steps, the files it changed and the result, with a button to undo.
-- **Tasks and a shelf.** A list of prepared tasks from a folder you choose, and a place to hold files while you switch windows.
-- **Tools.** A timer, a quick note that goes to a Markdown file, a "keep awake" switch, processor and memory load, and how many answers Claude finished today and this week.
+- **A shelf for files.** Drop files on the island, drag them out where you need them. Shrink pictures, turn them into JPG or one PDF, pack everything into a ZIP, or hand a file to a chat. The originals stay as they are.
+- **Tasks.** A list of prepared tasks from a folder you choose.
+- **Tools.** A timer and a stopwatch, a quick note that goes to a Markdown file, a "keep awake" switch, processor and memory load, and how many answers Claude finished today and this week.
 - **A real day outside.** The studio's windows follow your clock: morning, dusk, night.
 
 ![Modes and tools](docs/media/modes.webp)
 
 - **It stays out of the way.** It hides in fullscreen games and videos, and clicks next to it go to the window below.
+
+## The big window
+
+![The studio window: the room, a card for each chat, and the day in numbers](docs/media/studio.webp)
+
+The arrow button in the island opens the studio in a window of its own. Each chat has a card with its plan, and you allow, answer or write right there. On the right is your day: working time by hour, the week, your projects and what got done.
 
 ## Your own modes
 
@@ -60,16 +69,16 @@ Run `Maestro-…-windows-x64-setup.exe` from [Releases](https://github.com/shain
 
 On the first start, Maestro offers to connect to Claude Code. It shows what it will add to `~/.claude/settings.json`, saves a copy of that file, and adds its own hooks next to yours. **Settings → Claude Code** removes them again. Do that before you uninstall Maestro. Music works without connecting anything.
 
-Maestro does not update itself yet. **Settings → About → Check for updates** opens the releases page.
+**Settings → About → Check** compares your version with the latest one here and offers the download. Maestro does not install updates by itself yet.
 
 This is an early version. If something does not work, please [open an issue](https://github.com/shainykowfo/maestro/issues).
 
 ## Privacy
 
 - Chats, commands and answers stay on your computer. The hook talks to the app through a local Windows pipe.
-- Prompts and messages are kept in memory only. The list of open chats is saved without their text.
+- Prompts and messages are kept in memory only. The list of open chats is saved without their text. For the day's numbers Maestro stores the time, the length and the project name of each answer.
 - The sound is measured for the bars and never recorded.
-- There is no account, no server and no telemetry.
+- There is no account, no server and no telemetry. The only request to the internet is the version check, and only when you press the button.
 
 ## Build from source
 

@@ -2,7 +2,7 @@
 (function () {
 	"use strict";
 	const B = window.MaestroBridge, I = window.MaestroI18n, P = window.MaestroPriority;
-	const C = window.MaestroColor, M = window.MaestroMotion, H = window.MaestroPeople, O = window.MaestroOffice;
+	const C = window.MaestroColor, M = window.MaestroMotion, H = window.MaestroPeople, O = window.MaestroOffice, S = window.MaestroStats;
 	const $ = (s, r) => (r || document).querySelector(s);
 	const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 	const island = $("#island"), ears = $("#ears"), fly = $("#flyCover");
@@ -67,7 +67,7 @@
 	const store = {
 		media: { players: [], active: null }, agents: [], asks: [], limits: null,
 		modes: { list: [], run: null, history: [] }, board: [], shelf: [],
-		hud: null, hudUntil: 0, ready: null, readyUntil: 0, verdictUntil: 0, timerEnd: 0,
+		hud: null, hudUntil: 0, ready: null, readyUntil: 0, verdictUntil: 0, timerEnd: 0, watchStart: 0,
 		error: null, errorDismissed: false, errorAgentDismissed: false,
 		update: { state: "none", version: "", progress: 0 }, updateOverlay: false, onboardingOverlay: false,
 		window: { state: "shown", scale: 1, screen: { w: 1536, h: 864 } },
@@ -78,6 +78,7 @@
 		tab: "home", state: "idle", idleKind: "empty", hoverKind: "clock",
 		pick: null, showHistory: false,
 		qAskId: null, qIdx: 0, qAnswers: {}, qSelected: {},
+		clock: "timer", minutes: 25, watchKept: 0, picked: new Set(), giving: null, sayTo: null, dropping: false,
 		pointingInside: false, timers: {}, bandsOn: false,
 		lastShapeKey: "", lastFocus: false, askFocus: false, lastPaletteKey: "", startedAt: {}, heardAt: 0,
 	};
@@ -120,23 +121,31 @@
 		return Math.max(min, Math.min(max, Math.ceil(h)));
 	}
 	const RADIUS = { idle: 18, ready: 19, work: 19, hud: 19, open: 32 };
-	const IDLE_W = { empty: 96, timer: 108, result: 176, music: 176 };
+	const IDLE_W = { empty: 96, timer: 112, result: 176, music: 176 };
+	/** Высота раскрытого острова — по содержимому: пустой черноты под коротким списком нет. */
+	function openHeight() {
+		if (ui.tab === "home") return 434;
+		if (ui.tab === "tools") return 384;
+		if (ui.tab === "board") return store.board.length ? Math.max(170, Math.min(434, 60 + store.board.length * 64)) : 250;
+		if (ui.tab === "shelf") return store.shelf.length ? Math.min(434, 106 + Math.ceil(store.shelf.length / 5) * 136 + (ui.giving ? 52 : 0)) : 262;
+		return store.modes.run && !running() ? 434 : store.modes.run || ui.showHistory || ui.pick ? 372 : store.modes.list.length ? 372 : 262;
+	}
 	function targetSize(st, onlyWidth) {
 		const max = Math.min(680, (store.window.screen.w || 720) - 32);
 		const tall = (w, sel, min, top) => [Math.min(w, max), onlyWidth ? 0 : measure(sel, min, top)];
 		switch (st) {
-			case "idle": return [ui.idleKind === "both" ? 144 + 30 * ui.crewN + (ui.crewWaits ? 54 : 0) : ui.idleKind === "agents" ? 158 + 30 * ui.crewN : IDLE_W[ui.idleKind] || 188, ui.idleKind === "empty" ? 7 : 36];
+			case "idle": return [ui.idleKind === "both" ? 144 + 30 * ui.crewN + (ui.crewWaits ? 54 : ui.ticks ? 62 : 0) : ui.idleKind === "agents" ? (ui.crewWaits ? 158 : 114 + (ui.ticks ? 18 : ui.longRun ? 14 : 0)) + 34 * ui.crewN : (IDLE_W[ui.idleKind] || 188) + (ui.ticks ? 62 : 0), ui.idleKind === "empty" ? 7 : 36];
 			case "hover": return ui.hoverKind === "player" ? [440, 124] : ui.hoverKind === "agents" ? [Math.min(500, max), 178] : tall(420, "#viewHover", 64, 190);
 			case "hud": return [300, 38];
-			case "ready": return store.ready && store.ready.agent ? tall(490, "#viewReady", 84, 150) : [Math.min(380, max), 38];
+			case "ready": return store.ready && store.ready.agent ? tall(490, "#viewReady", 84, 150) : [Math.min(ui.readyW || 380, max), 38];
 			case "work": return [Math.min(420, max), 38];
 			case "permission": return tall(480, "#viewPermission", 112, 260);
 			case "question": return tall(500, "#viewQuestion", 160, 400);
 			case "verdict": return tall(480, "#viewVerdict", 112, 330);
 			case "error": return tall(460, "#viewError", 54, 130);
 			case "update": return tall(420, "#viewUpdate", 54, 130);
-			case "onboarding": return tall(480, "#viewOnboarding", 62, 130);
-			default: return [Math.min(700, max + 20), ui.tab === "home" ? 434 : 372];
+			case "onboarding": return tall(500, "#viewOnboarding", 84, 150);
+			default: return [Math.min(700, max + 20), openHeight()];
 		}
 	}
 	function clipWords(view) {
@@ -207,19 +216,23 @@
 		renderAll();
 	}
 	function updateStaticLabels() {
-		["toolTimer", "toolNote", "toolToday"].forEach((id) => { $("#" + id).textContent = t(id); });
+		["toolNote", "toolToday"].forEach((id) => { $("#" + id).textContent = t(id); });
 		$("#awakeText").textContent = t("awake");
 		$("#btnNote").textContent = t("noteSave");
 		$("#note").placeholder = t("notePlaceholder");
 		ui.timerShown = undefined;
 		const text = { btnAlways: "always", btnAllow: "allow", btnDeny: "deny", btnPass: "pass", btnQSend: "send", btnQBack: "back", btnQPass: "pass",
-			onboardTitle: "welcomeTitle", onboardSub: "welcomeSub", btnOnboardStart: "welcomeStart", noTrackSub: "noTrackSub" };
+			shelfDrop: "shelfDrop", noTrackSub: "noTrackSub" };
 		for (const id in text) $("#" + id).textContent = t(text[id]);
 		const label = (sel, key) => $$(sel).forEach((el) => { el.setAttribute("aria-label", t(key)); if (el.tagName === "BUTTON") el.title = t(key); });
+		$$("#clockSeg button").forEach((b) => { b.textContent = t(b.dataset.clock === "timer" ? "clockTimer" : "clockWatch"); });
 		label("#btnSettings", "settings");
+		label("#btnExpand", "expand");
+		label("#saySend", "say");
+		label("#dial", "clockTimer");
 		label("#btnErrDismiss", "dismiss");
 		label("#btnUpdateDismiss", "dismiss");
-		label("#btnTimer", "toolTimer");
+		label("#btnTimer", "clockTimer");
 		label("[data-ctl='prev']", "prev");
 		label("[data-ctl='next']", "next");
 		label(".js-play", "playPause");
@@ -316,13 +329,15 @@
 	function agentRow(a, full) {
 		const row = node(full ? "div" : "button", "agent-row is-" + (a.state === "waiting" ? "wait" : a.state));
 		const body = full ? button("item-main", undefined, () => focusAgent(a)) : row;
-		const text = names(agentName(a), [a.title && a.project, (a.subagents ? "+" + a.subagents + " · " : "") + agentText(a)].filter(Boolean).join(" · "));
+		const text = names(agentName(a), [a.title && a.project, a.words ? t("wordsWait") : (a.subagents ? "+" + a.subagents + " · " : "") + agentText(a)].filter(Boolean).join(" · "));
 		text.title = agentName(a);
 		body.append(personOf(a, 38), text);
 		if (full) {
 			row.append(body);
 			const acts = node("div", "item-acts");
+			if (a.state === "working" || a.state === "waiting") acts.append(iconButton("chat", t("say"), () => openSay(a)));
 			acts.append(iconButton("folder", t("openFolder"), () => cmd("agent.folder", { session: a.id })), iconButton("x", t("hideAgent"), () => cmd("agent.hide", { session: a.id })));
+			if (a.plan && a.plan.total > 1 && a.state !== "done" && a.state !== "idle") row.append(planBar(a.plan));
 			row.append(node("span", "time", I.fmtAgo(lang(), a.since)), acts);
 		} else {
 			row.append(node("span", "time", I.fmtAgo(lang(), a.since)));
@@ -330,32 +345,37 @@
 		}
 		return row;
 	}
+	/** План чата делениями: сколько сделано, где он сейчас. */
+	function planBar(p) {
+		const el = node("span", "plan"), n = Math.min(12, p.total), done = Math.round(p.done / p.total * n);
+		for (let i = 0; i < n; i++) el.append(node("i", i < done ? "ok" : i === done ? "now" : ""));
+		el.title = t("planOf", { d: p.done, n: p.total }) + (p.now ? " · " + p.now : "");
+		return el;
+	}
+	/* ---------- написать работающему чату ---------- */
+	function openSay(a) {
+		ui.sayTo = a ? a.id : null;
+		$("#say").hidden = !a;
+		if (!a) return;
+		$("#sayWho").replaceChildren(H.person(a.id, "working", 34));
+		$("#sayText").value = "";
+		$("#sayText").placeholder = t("sayTo", { n: agentName(a) });
+		$("#sayText").focus();
+	}
+	function sendSay() {
+		const text = $("#sayText").value.trim(), a = store.agents.find((g) => g.id === ui.sayTo);
+		if (!text || !a) return;
+		cmd("agent.say", { session: a.id, text }).then((r) => {
+			if (!r || r.ok === false) return;
+			$("#sayText").value = "";
+			$("#sayText").placeholder = t("sayDone");
+			later("say", 2600, () => openSay(null));
+		});
+	}
 	/* ---------- студия: у каждого чата свой стол ---------- */
-	const studios = [["#studio", "#studioTags", () => ui.state === "open" && ui.tab === "home"], ["#hoverStudio", "#hoverTags", () => ui.state === "hover" && ui.hoverKind === "agents"]].map(([host, tags, on]) => {
-		const el = $(host), scene = new O.Office(el), box = $(tags);
-		el.append(box);
-		scene.onSeats = (list) => box.replaceChildren(...list.map((p) => {
-			const a = store.agents.find((g) => g.id === p.id), tag = button("tag is-" + (a ? a.state : "idle"), undefined, () => a && focusAgent(a));
-			tag.append(node("span", "ellipsis", a ? agentName(a) : ""));
-			tag.style.left = p.x + "px";
-			tag.style.top = p.y + "px";
-			tag.classList.toggle("on-hover", p.sofa);
-			tag.dataset.id = p.id;
-			tag.title = a ? agentName(a) + " · " + agentText(a) : "";
-			return tag;
-		}));
-		const point = (id) => {
-			if (scene.hover === id) return;
-			scene.hover = id;
-			$$(".tag", box).forEach((x) => x.classList.toggle("on", x.dataset.id === id));
-			el.style.cursor = id ? "pointer" : "";
-		};
-		const at = (e) => { const r = el.getBoundingClientRect(); return scene.hit(e.clientX - r.left, e.clientY - r.top); };
-		el.addEventListener("pointermove", (e) => { const tag = e.target.closest(".tag"); point(tag ? tag.dataset.id : at(e)); });
-		el.addEventListener("pointerleave", () => point(null));
-		el.addEventListener("click", (e) => { const a = store.agents.find((g) => g.id === at(e)); if (a) { e.stopPropagation(); focusAgent(a); } });
-		return { scene, on };
-	});
+	const studios = [["#studio", "#studioTags", () => ui.state === "open" && ui.tab === "home"], ["#hoverStudio", "#hoverTags", () => ui.state === "hover" && ui.hoverKind === "agents"]].map(([host, tags, on]) => ({
+		on, scene: O.mount($(host), $(tags), { who: (id) => store.agents.find((g) => g.id === id), name: agentName, about: (a) => agentName(a) + " · " + agentText(a), pick: focusAgent }),
+	}));
 	function syncStudios() {
 		const lim = store.limits || {}, used = (l) => (l && typeof l.used === "number" ? l.used : undefined), tr = activeTrack();
 		studios.forEach(({ scene, on }) => {
@@ -374,7 +394,13 @@
 	const connectButton = () => (store.settings.claudeConnected === false ? button("btn btn-solid", t("sClaudeConnect"), () => cmd("claude.connect", {})) : null);
 	function renderClaude() {
 		const list = agents(), all = $("#agentList"), lim = store.limits || {}, box = $("#limits");
-		if (list.length) all.replaceChildren(...list.map((a) => agentRow(a, true)));
+		if (ui.sayTo && !list.some((a) => a.id === ui.sayTo && (a.state === "working" || a.state === "waiting"))) openSay(null);
+		if (list.length) {
+			// новый чат въезжает строкой, прежние стоят на месте
+			const seen = ui.seenRows || new Set();
+			all.replaceChildren(...list.map((a) => { const row = agentRow(a, true); if (ui.seenRows && !seen.has(a.id)) row.classList.add("fresh"); return row; }));
+			ui.seenRows = new Set(list.map((a) => a.id));
+		}
 		else {
 			const e = node("div", "empty");
 			e.append(node("div", "t-md", t("noAgents")), node("div", "t-sm", t("noAgentsSub")), connectButton() || "");
@@ -542,8 +568,10 @@
 			const c = button("tile mode-card", undefined, () => runMode(m));
 			c.dataset.card = m.id;
 			c.style.setProperty("--tint", m.color);
-			c.append(modeBadge(m, "mid solid"), node("div", "t-lg", m.name || m.id), node("div", "t-sm mode-about", m.about || t(m.access === "edit" ? "modeEditsSub" : "modeReadsSub")),
-				node("div", "t-sm mono", [t(m.access === "edit" ? "modeEdits" : "modeReads"), t("upTo", { n: m.minutes || 15 }), m.lastRun && I.fmtDay(lang(), m.lastRun)].filter(Boolean).join(" · ")));
+			const top = node("div", "row-between mode-top");
+			top.append(modeBadge(m, "mid solid"), node("span", "t-sm", m.lastRun ? I.fmtDay(lang(), m.lastRun) : ""));
+			c.append(top, node("div", "t-lg", m.name || m.id), node("div", "t-sm mode-about", m.about || t(m.access === "edit" ? "modeEditsSub" : "modeReadsSub")),
+				node("div", "t-sm mode-facts", t(m.access === "edit" ? "modeEdits" : "modeReads") + " · " + t("upTo", { n: m.minutes || 15 })));
 			grid.append(c);
 		});
 		who.classList.add("courier");
@@ -625,35 +653,91 @@
 			return row;
 		}));
 	}
+	/** Полка: плитки с картинкой. Нажал — выбрал, потянул — вытащил, дважды — открыл. */
+	function shelfTile(f) {
+		const el = node("div", "file-tile" + (ui.picked.has(f.id) ? " picked" : "")), pic = node("div", "file-pic"), acts = node("div", "file-acts");
+		el.dataset.id = f.id;
+		el.title = f.path || f.name;
+		if (f.thumb) {
+			const img = node("img", f.kind === "image" ? "photo" : "sign");
+			img.src = f.thumb;
+			img.alt = "";
+			pic.append(img);
+		} else pic.innerHTML = icon(f.kind === "folder" ? "folder" : "file");
+		acts.append(iconButton("chat", t("shelfGive"), () => giveFiles([f])), iconButton("copy", t("shelfCopy"), (e, b) => {
+			cmd("shelf.copy", { id: f.id });
+			b.innerHTML = icon("check");
+			setTimeout(() => { b.innerHTML = icon("copy"); }, 1200);
+		}), iconButton("x", t("remove"), () => { ui.picked.delete(f.id); el.classList.add("gone"); setTimeout(() => cmd("shelf.remove", { id: f.id }), M.isReduced() ? 0 : 140); }));
+		const name = node("div", "file-name"), dot = (f.name || "").lastIndexOf("."), end = dot > 3 && f.name.length - dot < 7 ? f.name.slice(dot - 2) : "";
+		// длинное имя сокращается в середине: конец и расширение видны всегда
+		let head = end ? f.name.slice(0, -end.length) : f.name || f.path || "", mid = "";
+		while (head.length > 3 && textWidth(head + mid + end, 12) > 112) { head = head.slice(0, -1).trimEnd(); mid = "…"; }
+		name.textContent = head + mid + end;
+		pic.append(acts);
+		el.append(pic, name, node("div", "file-size", f.size ? I.fmtSize(f.size, lang()) : t("kind_" + (f.kind || "file"))));
+		el.addEventListener("pointerdown", (e) => {
+			if (e.button !== 0 || e.target.closest("button")) return;
+			const x = e.clientX, y = e.clientY;
+			const off = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); };
+			// перетаскивание начинается, пока мышь зажата
+			const mv = (m) => { if (Math.hypot(m.clientX - x, m.clientY - y) < 5) return; off(); cmd("shelf.dragOut", { id: f.id }); };
+			const up = () => { off(); if (!ui.picked.delete(f.id)) ui.picked.add(f.id); el.classList.toggle("picked"); renderShelfBar(); };
+			window.addEventListener("pointermove", mv);
+			window.addEventListener("pointerup", up);
+		});
+		el.addEventListener("dblclick", () => cmd("shelf.open", { id: f.id }));
+		return el;
+	}
+	const chosen = () => (ui.picked.size ? store.shelf.filter((f) => ui.picked.has(f.id)) : store.shelf);
+	/** Отдать файлы чату: работает один — сразу ему, несколько — спросить, кому. */
+	function giveFiles(files) {
+		const live = agents().filter((a) => a.state === "working" || a.state === "waiting");
+		const give = (a) => {
+			ui.giving = null;
+			cmd("agent.say", { session: a.id, text: files.map((f) => t("shelfFile", { p: f.path })).join("\n") }).then((r) => { if (r && r.ok !== false) shelfSay(t("sayDone")); });
+			renderShelf();
+		};
+		if (!live.length) { shelfSay(t("shelfGiveNone")); return; }
+		if (live.length === 1) { give(live[0]); return; }
+		ui.giving = { live, give };
+		renderShelf();
+		syncShape();
+	}
+	function shelfSay(text) {
+		ui.shelfNote = text;
+		renderShelfBar();
+		later("shelf", 3600, () => { ui.shelfNote = ""; renderShelfBar(); });
+	}
+	function makeFiles(what) {
+		if (ui.making) return;
+		ui.making = what;
+		renderShelfBar();
+		B.invoke("shelf.make", { what, ids: [...ui.picked] }).then((r) => {
+			ui.making = "";
+			if (r && r.ok) { ui.picked.clear(); renderShelf(); }
+			shelfSay(r && r.ok ? t("shelfMade", { n: r.names && r.names.length === 1 ? r.names[0] : (r.names || []).length }) : (r && r.error) || t("error"));
+		});
+	}
+	function renderShelfBar() {
+		const bar = $("#shelfBar"), n = ui.picked.size, photos = chosen().some((f) => f.kind === "image");
+		bar.hidden = !store.shelf.length;
+		const act = (what, key) => { const b = button("btn btn-ghost", t(key), () => makeFiles(what)); b.disabled = !!ui.making; return b; };
+		bar.replaceChildren(node("span", "t-sm grow ellipsis", ui.making ? t("shelfWork") : ui.shelfNote || t(n ? "shelfPicked" : "shelfCount", { n: n || store.shelf.length })),
+			...(photos ? [act("small", "shelfSmall"), act("jpg", "shelfJpg"), act("pdf", "shelfPdf")] : []), act("zip", "shelfZip"),
+			button("btn btn-ghost", t("shelfGive"), () => giveFiles(chosen())), button("btn btn-text", t("shelfClear"), () => { ui.picked.clear(); cmd("shelf.clear", {}); }));
+	}
 	function renderShelf() {
-		const el = $("#shelfList");
-		if (!store.shelf.length) { el.replaceChildren(emptyBlock("tray", "blue", t("noShelf"), t("noShelfSub"))); return; }
-		el.replaceChildren(...store.shelf.map((f) => {
-			const row = node("div", "item"), acts = node("div", "item-acts");
-			let thumb;
-			if (f.thumb) {
-				thumb = node("img", "shelf-thumb");
-				thumb.src = f.thumb;
-				thumb.alt = "";
-			} else thumb = badge(f.kind === "folder" ? "folder" : "file", "big blue");
-			// тянуть можно всю строку: перетаскивание начинается, пока мышь зажата
-			row.addEventListener("pointerdown", (e) => {
-				if (e.button !== 0 || e.target.closest("button")) return;
-				const x = e.clientX, y = e.clientY;
-				const off = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", off); };
-				const mv = (m) => {
-					if (Math.hypot(m.clientX - x, m.clientY - y) < 5) return;
-					off();
-					cmd("shelf.dragOut", { id: f.id });
-				};
-				window.addEventListener("pointermove", mv);
-				window.addEventListener("pointerup", off);
-			});
-			row.title = t("dragOut");
-			acts.append(iconButton("copy", t("copyPath"), () => cmd("shelf.copyPath", { id: f.id })), iconButton("x", t("remove"), () => cmd("shelf.remove", { id: f.id })));
-			row.append(thumb, names(f.name || f.path || "", [f.kind ? t("kind_" + f.kind) : "", I.fmtSize(f.size, lang())].filter(Boolean).join(" · ")), acts);
-			return row;
-		}));
+		const el = $("#shelfList"), had = ui.shelfSeen;
+		[...ui.picked].forEach((id) => { if (!store.shelf.some((f) => f.id === id)) ui.picked.delete(id); });
+		if (store.shelf.length) el.replaceChildren(...store.shelf.slice().reverse().map((f) => { const tile = shelfTile(f); if (had && !had.has(f.id)) tile.classList.add("fresh"); return tile; }));
+		else el.replaceChildren(emptyBlock("tray", "blue", t("noShelf"), t("noShelfSub")));
+		el.classList.toggle("none", !store.shelf.length);
+		ui.shelfSeen = new Set(store.shelf.map((f) => f.id));
+		const give = $("#shelfGive");
+		give.hidden = !ui.giving;
+		if (ui.giving) give.replaceChildren(node("span", "t-sm", t("shelfGiveTo")), ...ui.giving.live.slice(0, 4).map((a) => { const b = button("give-to", undefined, () => ui.giving && ui.giving.give(a)); b.append(H.person(a.id, "working", 34), node("span", "ellipsis", agentName(a))); return b; }), iconButton("x", t("cancel"), () => { ui.giving = null; renderShelf(); syncShape(); }));
+		renderShelfBar();
 	}
 	function renderTabs() {
 		const n = P.countMeta(store), counts = {
@@ -673,8 +757,17 @@
 			$(".tab-name", el).textContent = t("tab_" + id);
 			$(".tab-badge", el).hidden = !count;
 			$(".tab-badge", el).textContent = count;
+			// янтарный — только то, что ждёт человека; остальное просто число
+			$(".tab-badge", el).classList.toggle("calls", id === "home" || id === "modes");
 		});
-		$$(".pane").forEach((el) => el.classList.toggle("active", el.dataset.pane === ui.tab));
+		const live = $(".tab.active"), pill = $("#tabPill");
+		if (live && live.offsetWidth) { pill.style.width = live.offsetWidth + "px"; pill.style.transform = `translateX(${live.offsetLeft}px)`; }
+		$$(".pane").forEach((el) => {
+			const on = el.dataset.pane === ui.tab;
+			if (on && !el.classList.contains("active")) el.style.setProperty("--from", (TABS.indexOf(ui.tab) >= TABS.indexOf(ui.wasTab || "home") ? 18 : -18) + "px");
+			el.classList.toggle("active", on);
+		});
+		ui.wasTab = ui.tab;
 	}
 	function openTab(id) {
 		ui.tab = id;
@@ -686,12 +779,20 @@
 	}
 	function setMode(mode) {
 		ui.mode = mode;
-		if (mode !== "open") { ui.pick = null; ui.showHistory = false; }
+		if (mode !== "open") { ui.pick = null; ui.showHistory = false; if (ui.giving) { ui.giving = null; renderShelf(); } if (ui.sayTo) openSay(null); }
 		syncDisplay();
 	}
 
-	/* ---------- таймер ---------- */
+	/* ---------- таймер и секундомер ---------- */
 	const timerText = () => I.fmtTime(Math.max(0, Math.ceil((store.timerEnd - Date.now()) / 1000)));
+	const watchMs = () => ui.watchKept + (store.watchStart ? Date.now() - store.watchStart : 0);
+	const clockText = () => (store.timerEnd ? timerText() : I.fmtTime(Math.floor(watchMs() / 1000)));
+	const TICKS = Array.from({ length: 60 }, (_, i) => {
+		const l = document.createElementNS("http://www.w3.org/2000/svg", "line"), a = i * 6 * Math.PI / 180, r = i % 5 ? 66 : 62;
+		[["x1", 80 + Math.sin(a) * r], ["y1", 80 - Math.cos(a) * r], ["x2", 80 + Math.sin(a) * 74], ["y2", 80 - Math.cos(a) * 74]].forEach(([k, v]) => l.setAttribute(k, v.toFixed(2)));
+		$("#dialTicks").append(l);
+		return l;
+	});
 	function setTimer(end) {
 		store.timerEnd = end;
 		localStorage.maestroTimer = end;
@@ -700,50 +801,73 @@
 			if (Date.now() < store.timerEnd) { showTimer(); return; }
 			setTimer(0);
 			chime(880, 1175);
-			showReady(t("timerDone"));
+			showLine(t("timerDone"));
 		}, 1000);
+		if (end) ui.clock = "timer";
 		showTimer();
 		syncDisplay();
 	}
-	function showTimer() {
-		const on = !!store.timerEnd, chip = $("#btnTimer");
-		$("span", chip).textContent = on ? timerText() : "";
-		chip.hidden = !on;
-		$("#dial").textContent = on ? timerText() : "00:00";
-		$("#dial").classList.toggle("on", on);
-		if (on !== ui.timerShown) { ui.timerShown = on; renderPresets(); }
-		if (on && ui.state === "idle" && ui.idleKind === "timer") $("#idleLabel").textContent = timerText();
+	/** Секундомер: "go" — идёт, "hold" — пауза, "zero" — сначала. */
+	function setWatch(act) {
+		ui.watchKept = act === "zero" ? 0 : watchMs();
+		store.watchStart = act === "go" ? Date.now() : 0;
+		clearInterval(ui.watchTick);
+		if (act === "go") ui.watchTick = setInterval(showTimer, 1000);
+		showTimer();
+		syncDisplay();
 	}
-	function renderPresets() {
-		$("#presets").replaceChildren(...(store.timerEnd
-			? [button("btn btn-ghost", t("plusMin", { n: 5 }), () => setTimer(store.timerEnd + 300000)), button("btn btn-ghost", t("timerStop"), () => setTimer(0))]
-			: [5, 15, 25, 50].map((n) => button("btn btn-ghost", t("nMin", { n }), () => setTimer(Date.now() + n * 60000)))));
+	function setMinutes(n) {
+		ui.minutes = Math.max(1, Math.min(60, Math.round(n)));
+		localStorage.maestroDial = ui.minutes;
+		showTimer();
+	}
+	/** Заведённый таймер виден и поверх работы чатов, и рядом с музыкой. */
+	const idleClock = () => { const l = $("#idleLabel"); if (!ui.ticks) l.textContent = clockText(); else { if (!l.firstElementChild) l.innerHTML = icon("clock") + "<span></span>"; l.lastElementChild.textContent = clockText(); } };
+	function showTimer() {
+		const on = !!store.timerEnd, any = on || !!store.watchStart, chip = $("#btnTimer"), watch = ui.clock === "watch";
+		$("span", chip).textContent = any ? clockText() : "";
+		chip.hidden = !any;
+		if (any && ui.state === "idle" && (ui.idleKind === "timer" || ui.ticks)) idleClock();
+		const key = [ui.clock, on, !!store.watchStart, !!ui.watchKept, lang()].join();
+		if (key !== ui.clockKey) { ui.clockKey = key; renderClock(); }
+		if (ui.mode !== "open" || ui.tab !== "tools") return;
+		// деления: заведённые минуты горят и гаснут по одной, белое бежит раз в минуту
+		const left = on ? (store.timerEnd - Date.now()) / 1000 : 0, sec = watch ? Math.floor(watchMs() / 1000) : Math.ceil(left);
+		const lit = watch ? Math.min(60, Math.floor(sec / 60)) : on ? Math.min(60, Math.ceil(left / 60)) : ui.minutes, run = watch ? sec % 60 : on ? sec % 60 : -1;
+		TICKS.forEach((l, i) => { l.setAttribute("class", (i < lit ? "lit" : "") + (i === run && (on || watch) ? " run" : "")); });
+		$("#dialText").textContent = watch ? I.fmtTime(sec) : on ? timerText() : ui.minutes + ":00";
+		$("#dialSub").textContent = watch ? "" : on ? t("dialUntil", { t: new Date(store.timerEnd).toLocaleTimeString(lang() === "ru" ? "ru-RU" : "en-GB", { hour: "2-digit", minute: "2-digit" }) }) : t("dialHint");
+		$("#dial").setAttribute("aria-valuenow", ui.minutes);
+		$("#dial").classList.toggle("on", watch ? !!store.watchStart : on);
+	}
+	function renderClock() {
+		const watch = ui.clock === "watch", on = !!store.timerEnd, acts = $("#clockActs"), set = $("#presets");
+		$$("#clockSeg button").forEach((b) => { b.classList.toggle("active", b.dataset.clock === ui.clock); b.setAttribute("aria-pressed", String(b.dataset.clock === ui.clock)); });
+		$("#dial").classList.toggle("watch", watch);
+		set.hidden = watch || on;
+		set.replaceChildren(...[5, 15, 25, 50].map((n) => { const b = button("btn btn-ghost", String(n), () => setMinutes(n)); b.setAttribute("aria-label", t("nMin", { n })); return b; }));
+		if (watch) acts.replaceChildren(button("btn " + (store.watchStart ? "btn-ghost" : "btn-solid"), t(store.watchStart ? "pause" : ui.watchKept ? "resume" : "start"), () => setWatch(store.watchStart ? "hold" : "go")), ...(store.watchStart || ui.watchKept ? [button("btn btn-ghost", t("timerStop"), () => setWatch("zero"))] : []));
+		else acts.replaceChildren(...(on ? [button("btn btn-ghost", t("plusMin", { n: 5 }), () => setTimer(store.timerEnd + 300000)), button("btn btn-ghost", t("timerStop"), () => setTimer(0))] : [button("btn btn-solid", t("start"), () => setTimer(Date.now() + ui.minutes * 60000))]));
 	}
 
 	/* ---------- инструменты: заметка, день, не засыпать, нагрузка ---------- */
-	const dayKey = (d) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
-	const days = () => { try { return JSON.parse(localStorage.maestroDays || "{}"); } catch (e) { return {}; } };
 	/** Чат закончил ответ: +1 к сегодняшнему дню и время работы. */
-	function countDone(took) {
-		const all = days(), key = dayKey(new Date()), now = all[key] || [0, 0];
-		all[key] = [now[0] + 1, now[1] + Math.min(took || 0, 6 * 3600000)];
-		Object.keys(all).sort().slice(0, -31).forEach((k) => delete all[k]);
-		localStorage.maestroDays = JSON.stringify(all);
+	function countDone(took, g) {
+		S.add(took, g.id, g.project);
 		if (ui.state === "open" && ui.tab === "tools") renderTools();
 	}
 	function renderTools() {
-		const all = days(), week = [6, 5, 4, 3, 2, 1, 0].map((n) => { const d = new Date(); d.setDate(d.getDate() - n); return [d, all[dayKey(d)] || [0, 0]]; });
-		const top = Math.max(1, ...week.map((w) => w[1][0])), now = week[6][1];
-		$("#today").replaceChildren(node("b", "", String(now[0])), node("span", "t-sm", t("answers") + (now[1] > 59000 ? " · " + I.fmtLeft(lang(), Date.now() + now[1]) : "")));
+		const week = S.week(), top = Math.max(1, ...week.map((w) => w[1][0])), now = week[6][1];
+		$("#today").replaceChildren(node("b", "", String(now[0])), node("span", "t-sm", I.form(lang(), now[0], "answers") + (now[1] > 59000 ? " · " + I.fmtSpan(lang(), now[1]) : "")));
 		$("#weekBars").replaceChildren(...week.map(([d, v], i) => {
 			const el = node("span", i === 6 ? "now" : ""), bar = node("i");
-			bar.style.height = Math.max(3, Math.round(30 * v[0] / top)) + "px";
-			el.title = String(v[0]);
+			bar.style.height = Math.max(3, Math.round(42 * v[0] / top)) + "px";
+			el.title = v[0] + " " + I.form(lang(), v[0], "answers");
 			el.append(bar, node("em", "", d.toLocaleDateString(lang() === "ru" ? "ru-RU" : "en-GB", { weekday: "narrow" })));
 			return el;
 		}));
 		$("#awake").setAttribute("aria-checked", String(!!ui.awake));
-		renderPresets();
+		showTimer();
 	}
 	function pollLoad() {
 		B.invoke("system", {}).then((r) => {
@@ -768,6 +892,9 @@
 	}
 
 	/* ---------- свёрнутый остров и короткие строки ---------- */
+	/** Сколько уже идёт самый долгий ответ: вместо «1 в работе» — живое время. */
+	const workSince = () => store.agents.filter((a) => a.state === "working").reduce((m, a) => Math.min(m, a.since || m), Date.now());
+	const workText = () => I.fmtTime(Math.floor((Date.now() - workSince()) / 1000));
 	function renderIdle(res) {
 		const kind = ui.idleKind, n = res.badge, tr = activeTrack();
 		const music = kind === "music" || kind === "both";
@@ -776,10 +903,12 @@
 		mark.hidden = kind !== "timer" && kind !== "result" && !(music && !(tr && tr.cover));
 		mark.className = "badge " + (kind === "timer" ? "wait" : kind === "result" ? (n.freshRun === "done" ? "ok" : "err") : "");
 		mark.innerHTML = icon(kind === "timer" ? "clock" : kind === "result" ? (n.freshRun === "done" ? "check" : "alert") : "note");
-		label.hidden = music && !n.waitingCount;
+		ui.ticks = (music || kind === "agents") && !n.waitingCount && !!(store.timerEnd || store.watchStart);
+		label.hidden = music && !n.waitingCount && !ui.ticks;
 		island.classList.toggle("asks", n.waitingCount > 0);
 		label.classList.toggle("wait", n.waitingCount > 0);
-		label.textContent = kind === "timer" ? timerText() : kind === "result" ? t("resultReady") : n.waitingCount ? t(music ? "waitShort" : "waiting") : t("workingN", { n: n.workingCount || 1 });
+		if (ui.ticks || kind === "timer") idleClock();
+		else label.textContent = kind === "result" ? t("resultReady") : n.waitingCount ? t(music ? "waitShort" : "waiting") : workText();
 		$("#idleBars").hidden = !music;
 		const five = store.limits && store.limits.fiveHour, lim = $("#idleLimit");
 		lim.hidden = (kind !== "agents" && kind !== "both") || !five || typeof five.used !== "number";
@@ -787,6 +916,7 @@
 		// перерисовываем человечков только при смене состава: иначе они дёргаются на каждом событии
 		ui.crewN = Math.max(1, crew.length);
 		ui.crewWaits = n.waitingCount > 0;
+		ui.longRun = Date.now() - workSince() > 3590000;
 		const key = kind + crew.map((a) => a.id + a.state).join();
 		if (key !== ui.crewKey) {
 			ui.crewKey = key;
@@ -877,6 +1007,7 @@
 		}
 		cmd("ask.reply", { id: ask.id, answers: ui.qAnswers });
 		ui.qAskId = null;
+		showLine(t("answeredLine", { p: ask.project || "Claude" }));
 	}
 	function renderError(err) {
 		// чужой оборвавшийся сеанс не должен висеть на экране, пока его не закроют рукой
@@ -909,6 +1040,15 @@
 		text.append(node("div", "t-sm mono", [a.title && a.project, r.took > 59000 ? t("doneIn", { t: I.fmtLeft(lang(), Date.now() + r.took) }) : t("done")].filter(Boolean).join(" · ")), node("div", "t-sm wrap2 said", a.lastMessage || ""));
 		card.replaceChildren(H.person(a.id, "done", 72), text, open);
 	}
+	/** Строка-ответ: что решено и что теперь делает чат. Галочка рисуется на глазах. */
+	function showLine(text, tone) {
+		showReady(text, undefined, tone);
+	}
+	function textWidth(text, size) {
+		const g = (textWidth.g = textWidth.g || document.createElement("canvas").getContext("2d"));
+		g.font = "500 " + (size || 13) + "px Geist, 'Segoe UI', sans-serif";
+		return Math.ceil(g.measureText(text).width);
+	}
 	function hideReady() { cancel("ready"); store.ready = null; syncDisplay(); }
 	function renderWork(run) {
 		const box = $("#workIcon"), fresh = modeBadge(modeOf(run), "solid");
@@ -937,6 +1077,15 @@
 		$("#btnUpdateInstall").textContent = t(u.state === "failed" ? "updateCheck" : u.state === "ready" ? "restart" : "updateInstall");
 		$("#btnUpdateInstall").onclick = () => cmd(u.state === "failed" ? "update.check" : "update.install", {});
 	}
+	/** Первый запуск: человек машет, одна кнопка. Не подключён Claude Code — подключает она же. */
+	function renderWelcome() {
+		const link = store.settings.claudeConnected === false;
+		if (!$("#onboardWho").firstChild) $("#onboardWho").append(H.person("maestro", "waiting", 72));
+		H.wake(() => M.isReduced());
+		$("#onboardTitle").textContent = t("welcomeTitle");
+		$("#onboardSub").textContent = t(link ? "welcomeSubConnect" : "welcomeSub");
+		$("#btnOnboardStart").textContent = t(link ? "welcomeConnect" : "welcomeStart");
+	}
 	function renderAll() {
 		renderTabs();
 		renderPlayer();
@@ -962,6 +1111,9 @@
 			}
 		}, 1000);
 		if (!clock && ui.clockTick) { clearInterval(ui.clockTick); ui.clockTick = 0; }
+		const beat = seen && ui.state === "idle" && ui.idleKind === "agents" && !ui.crewWaits && !ui.ticks;
+		if (beat && !ui.workTick) ui.workTick = setInterval(() => { $("#idleLabel").textContent = workText(); }, 1000);
+		if (!beat && ui.workTick) { clearInterval(ui.workTick); ui.workTick = 0; }
 		const load = seen && ui.state === "open" && ui.tab === "tools";
 		if (load && !ui.loadTick) { pollLoad(); later("load", 700, pollLoad); ui.loadTick = setInterval(pollLoad, 2500); }
 		if (!load && ui.loadTick) { clearInterval(ui.loadTick); ui.loadTick = 0; }
@@ -978,7 +1130,9 @@
 		else if (res.priority > 4 && ui.mode === "hover") next = "hover";
 		ui.state = next;
 		ui.idleKind = res.idleKind || "empty";
-		if (next === "idle") renderIdle(res);
+		if (next === "onboarding") renderWelcome();
+		else if (next === "open" && ui.tab === "tools") showTimer();
+		else if (next === "idle") renderIdle(res);
 		else if (next === "hover") renderHover();
 		else if (next === "permission") renderPermission(res.item);
 		else if (next === "question") {
@@ -1057,7 +1211,7 @@
 					if (g.state === "working" && was[g.id] !== "working" && was[g.id] !== "waiting") ui.startedAt[g.id] = g.since || Date.now();
 					if (g.state === "done" && (was[g.id] === "working" || was[g.id] === "waiting")) {
 						const took = ui.startedAt[g.id] ? Date.now() - ui.startedAt[g.id] : 0;
-						countDone(took);
+						countDone(took, g);
 						announce(agentName(g), { agent: g, took });
 					}
 				});
@@ -1085,11 +1239,19 @@
 				store.board = ev.list || [];
 				renderBoard();
 				renderTabs();
+				if (ui.state === "open") syncShape();
 				break;
 			case "shelf":
 				store.shelf = ev.list || [];
 				renderShelf();
 				renderTabs();
+				if (ui.state === "open") syncShape();
+				break;
+			case "drag":
+				// файл несут над островом: полка открывается сама и ждёт его
+				ui.dropping = ev.on;
+				island.classList.toggle("dropping", ev.on);
+				if (ev.on && store.settings.shelf !== false) openTab("shelf");
 				break;
 			case "hud":
 				if (store.settings.hud === false || P.isQuiet(store.settings)) return;
@@ -1106,6 +1268,7 @@
 				break;
 			case "settings":
 				store.settings = Object.assign({}, store.settings, ev.value || {});
+				if (B.isTauri && !localStorage.maestroSeen && !ui.welcomed) { ui.welcomed = true; store.onboardingOverlay = true; }
 				applySettings();
 				break;
 			case "window":
@@ -1114,7 +1277,7 @@
 				syncShape();
 				break;
 			case "update":
-				if (ev.state !== store.update.state) store.updateOverlay = ev.state !== "none";
+				if (ev.state !== store.update.state) store.updateOverlay = /^(available|downloading|ready|failed)$/.test(ev.state);
 				store.update = { state: ev.state, version: ev.version, progress: ev.progress || 0 };
 				syncDisplay();
 				break;
@@ -1146,7 +1309,12 @@
 		chime(784, 587);
 		showReady(text, more);
 	}
-	function showReady(text, more) {
+	function showReady(text, more, tone) {
+		if (!more) {
+			$("#readyMark").className = "badge draw " + (tone || "ok");
+			$("#readyMark").innerHTML = icon(tone === "err" ? "x" : "check");
+			ui.readyW = Math.max(200, Math.min(520, 62 + textWidth(text)));
+		}
 		const ms = more ? P.CARD_MS : P.READY_MS;
 		store.ready = Object.assign({ text }, more);
 		store.readyUntil = Date.now() + ms;
@@ -1175,7 +1343,7 @@
 		// раскрытый остров сворачивается сам, если увёл мышь и ничего не печатаешь
 		if (ui.mode === "open") later("out", 1500, () => {
 			const el = document.activeElement;
-			if (!ui.pointingInside && ui.mode === "open" && !(el && /INPUT|TEXTAREA/.test(el.tagName))) setMode("auto");
+			if (!ui.pointingInside && ui.mode === "open" && !ui.dropping && !(el && /INPUT|TEXTAREA/.test(el.tagName))) setMode("auto");
 		});
 	}
 	// в программе вход и выход сообщает само окно: страница их видит не всегда, когда клики идут насквозь
@@ -1209,6 +1377,21 @@
 	$$(".tab").forEach((b) => b.addEventListener("click", () => { ui.pick = null; ui.showHistory = false; openTab(b.dataset.tab); }));
 	const on = (id, fn) => $("#" + id).addEventListener("click", fn);
 	on("btnTimer", () => openTab("tools"));
+	on("btnExpand", () => { cmd("openStudio", {}); setMode("auto"); });
+	$("#say").addEventListener("submit", (e) => { e.preventDefault(); sendSay(); });
+	$$("#clockSeg button").forEach((b) => b.addEventListener("click", () => { ui.clock = b.dataset.clock; showTimer(); }));
+	// циферблат: колесо и стрелки — по минуте, мышью — сразу на нужное деление
+	const dial = $("#dial"), free = () => ui.clock === "timer" && !store.timerEnd;
+	dial.addEventListener("wheel", (e) => { if (!free()) return; e.preventDefault(); e.stopPropagation(); setMinutes(ui.minutes + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 5 : 1)); }, { passive: false });
+	dial.addEventListener("keydown", (e) => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 5, PageDown: -5 }[e.key]; if (d && free()) { e.preventDefault(); e.stopPropagation(); setMinutes(ui.minutes + d); } });
+	dial.addEventListener("pointerdown", (e) => {
+		if (!free() || e.button !== 0) return;
+		const r = dial.getBoundingClientRect(), turn = (m) => { const a = Math.atan2(m.clientX - r.left - r.width / 2, r.top + r.height / 2 - m.clientY) / Math.PI * 30; setMinutes((a + 60) % 60 || 60); };
+		const off = () => { window.removeEventListener("pointermove", turn); window.removeEventListener("pointerup", off); };
+		turn(e);
+		window.addEventListener("pointermove", turn);
+		window.addEventListener("pointerup", off);
+	});
 	on("btnNote", saveNote);
 	on("awake", () => { ui.awake = !ui.awake; cmd("awake.set", { on: ui.awake }); renderTools(); });
 	on("btnSettings", () => cmd("openSettings", {}));
@@ -1219,11 +1402,11 @@
 	const currentAsk = (kind) => { const r = P.resolve(store); return r.state === kind ? r.item : null; };
 	const decide = (decision, prefix) => () => {
 		const a = currentAsk("permission");
-		if (a) { cmd("ask.answer", { id: a.id, decision }); showReady(t(prefix) + " " + (a.project || "Claude")); }
+		if (a) { cmd("ask.answer", { id: a.id, decision }); showLine(t(prefix, { p: a.project || "Claude" }), decision === "deny" ? "err" : "ok"); }
 	};
-	on("btnAllow", decide("allow", "allowedPrefix"));
-	on("btnAlways", decide("always", "allowedPrefix"));
-	on("btnDeny", decide("deny", "deniedPrefix"));
+	on("btnAllow", decide("allow", "allowedLine"));
+	on("btnAlways", decide("always", "alwaysLine"));
+	on("btnDeny", decide("deny", "deniedLine"));
 	["btnPass", "btnQPass"].forEach((id) => on(id, () => {
 		const a = currentAsk(id === "btnPass" ? "permission" : "question");
 		if (a) cmd("ask.pass", { id: a.id });
@@ -1241,7 +1424,12 @@
 	});
 	on("btnErrDismiss", () => { store.errorDismissed = store.errorAgentDismissed = true; syncDisplay(); });
 	on("btnUpdateDismiss", () => { store.updateOverlay = false; syncDisplay(); });
-	on("btnOnboardStart", () => { store.onboardingOverlay = false; localStorage.maestroSeen = 1; syncDisplay(); });
+	on("btnOnboardStart", () => {
+		if (store.settings.claudeConnected === false) { cmd("claude.connect", {}); return; }
+		store.onboardingOverlay = false;
+		localStorage.maestroSeen = 1;
+		syncDisplay();
+	});
 	window.addEventListener("keydown", (e) => {
 		const el = e.target, side = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0, tr = activeTrack();
 		if (el && el.tagName === "TEXTAREA") {
@@ -1250,8 +1438,8 @@
 			return;
 		}
 		if (el && el.tagName === "INPUT") {
-			if (e.key === "Enter") { e.preventDefault(); $("#btnQSend").click(); }
-			if (e.key === "Escape") el.blur();
+			if (e.key === "Enter" && el.id === "qInput") { e.preventDefault(); $("#btnQSend").click(); }
+			if (e.key === "Escape") { el.blur(); if (el.id === "sayText") openSay(null); }
 			return;
 		}
 		if (side && el.classList && el.classList.contains("seek")) {
@@ -1267,7 +1455,7 @@
 			return;
 		}
 		if (e.key === "Escape") {
-			if (store.onboardingOverlay) store.onboardingOverlay = false;
+			if (store.onboardingOverlay) { store.onboardingOverlay = false; localStorage.maestroSeen = 1; }
 			else if (store.updateOverlay) store.updateOverlay = false;
 			else if (ui.state === "verdict") store.verdictUntil = 0;
 			setMode("auto");
@@ -1323,6 +1511,7 @@
 	applyShape();
 	cmd("ready", {});
 	// программа перезапустилась — таймер идёт дальше
+	ui.minutes = Math.max(1, Math.min(60, Number(localStorage.maestroDial) || 25));
 	if (Number(localStorage.maestroTimer) > Date.now()) setTimer(Number(localStorage.maestroTimer));
 	window.__maestro = {
 		get state() { return ui.state; },
@@ -1342,11 +1531,14 @@
 		setUpdateOverlay: (v) => { store.updateOverlay = !!v; syncDisplay(); },
 		setOnboardingOverlay: (v) => { store.onboardingOverlay = !!v; syncDisplay(); },
 		setTimer,
+		setWatch,
+		showLine,
 		emit: (ev) => B.emitMock(ev),
 		invoke: (name, args) => B.invoke(name, args),
 		springsRunning: () => wSpring.isRunning() || hSpring.isRunning() || M.activeCount() > 0,
 		jumpToTarget: () => {
 			const [w, h] = targetSize(ui.state);
+			document.getAnimations().forEach((a) => { if (a.effect && a.effect.getTiming().iterations !== Infinity) a.finish(); });
 			wSpring.jumpTo(w);
 			hSpring.jumpTo(h);
 			studios.forEach(({ scene }) => { if (scene.timer) { scene.settle(); } });

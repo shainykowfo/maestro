@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0
+
+- New: the studio in a window of its own, with a card for each chat, the plan, and your day in numbers.
+- New: write to a chat while it works. Claude reads it when the current answer ends.
+- New: the plan of each chat, taken from Claude's own to-do list.
+- New: the shelf shrinks pictures, turns them into JPG or one PDF, packs a ZIP and hands files to a chat.
+- New: a timer dial you set with the wheel, and a stopwatch.
+- The studio is redrawn: a bigger room with a view, a sofa, a coffee bar and a cat. New chats come in through the door.
+- The folded island shows the running time. A request glows once, and an answer is confirmed with a line.
+- "Check for updates" now compares versions.
+- A welcome on the first start connects Claude Code in one click.
+
+After the update Maestro refreshes its own entries in `~/.claude/settings.json` once. Your other settings stay as they are.
+
 ## 0.2.0
 
 First public version, for Windows.

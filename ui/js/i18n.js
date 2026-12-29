@@ -76,7 +76,7 @@
 			updateInstall: "Обновить",
 			updateCheck: "Проверить",
 			welcomeTitle: "Maestro готов",
-			welcomeSub: "Наведи: музыка. Нажми: все чаты Claude",
+			welcomeSub: "Наведи мышь на верх экрана: там чаты Claude Code и музыка",
 			welcomeStart: "Понятно",
 			dismiss: "Скрыть",
 			minAgo: "{n} мин",
@@ -144,8 +144,57 @@
 			notePlaceholder: "Мысль, задача, ссылка…",
 			noteSave: "Записать",
 			noteSaved: "Записано",
-			answers: "ответов Claude",
+			answers: "ответ Claude|ответа Claude|ответов Claude",
 			awake: "Не засыпать",
+			expand: "Открыть студию",
+			say: "Написать чату",
+			sayTo: "Сообщение для «{n}»",
+			sayDone: "Отправлено. Чат прочитает, когда закончит ответ",
+			wordsWait: "сообщение ждёт",
+			planOf: "План: {d} из {n}",
+			allowedLine: "Разрешено, {p} продолжает",
+			alwaysLine: "Теперь можно всегда, {p} продолжает",
+			deniedLine: "Запрещено, {p} ищет другой путь",
+			answeredLine: "Ответ передан, {p} продолжает",
+			shelfCount: "{n} на полке",
+			shelfPicked: "Выбрано: {n}",
+			shelfSmall: "Сжать",
+			shelfJpg: "В JPG",
+			shelfPdf: "Один PDF",
+			shelfZip: "ZIP",
+			shelfClear: "Очистить",
+			shelfWork: "Делаю…",
+			shelfMade: "Готово: {n}",
+			shelfGive: "Дать чату",
+			shelfGiveTo: "Кому отдать?",
+			shelfGiveNone: "Сейчас ни один чат не работает",
+			shelfFile: "Посмотри файл: {p}",
+			shelfCopy: "Скопировать файл",
+			shelfDrop: "Отпусти, положу на полку",
+			clockTimer: "Таймер",
+			clockWatch: "Секундомер",
+			start: "Старт",
+			pause: "Пауза",
+			resume: "Дальше",
+			dialHint: "крути колесо",
+			dialUntil: "до {t}",
+			welcomeConnect: "Подключить",
+			welcomeSubConnect: "Подключи Claude Code, и его чаты сядут здесь за столы",
+			stAnswers: "ответ|ответа|ответов",
+			stHours: "По часам",
+			stWeek: "Неделя",
+			stProjects: "Проекты",
+			stDone: "Сделано",
+			stDoneNone: "Сделанное за день появится здесь",
+			stEmpty: "Студия свободна",
+			stEmptySub: "Начни чат в Claude Code, и здесь появится человек",
+			stWork: "{t} работы",
+			updateLatest: "Стоит последняя версия",
+			updateHint: "Сравню с последней версией на GitHub",
+			sUpdates: "Обновления",
+			updateGet: "Скачать {v}",
+			updateLook: "Проверяю…",
+			updateOffline: "Не удалось проверить",
 			cpuLabel: "Процессор",
 			memLabel: "Память",
 			sNotesFile: "Файл для быстрых заметок",
@@ -207,8 +256,57 @@
 			notePlaceholder: "A thought, a task, a link…",
 			noteSave: "Save",
 			noteSaved: "Saved",
-			answers: "answers from Claude",
+			answers: "answer from Claude|answers from Claude",
 			awake: "Keep awake",
+			expand: "Open the studio",
+			say: "Message this chat",
+			sayTo: "Message for “{n}”",
+			sayDone: "Sent. The chat reads it when this answer ends",
+			wordsWait: "message waiting",
+			planOf: "Plan: {d} of {n}",
+			allowedLine: "Allowed, {p} continues",
+			alwaysLine: "Always allowed now, {p} continues",
+			deniedLine: "Denied, {p} looks for another way",
+			answeredLine: "Answer sent, {p} continues",
+			shelfCount: "{n} on the shelf",
+			shelfPicked: "{n} selected",
+			shelfSmall: "Shrink",
+			shelfJpg: "To JPG",
+			shelfPdf: "One PDF",
+			shelfZip: "ZIP",
+			shelfClear: "Clear",
+			shelfWork: "Working…",
+			shelfMade: "Done: {n}",
+			shelfGive: "Give to a chat",
+			shelfGiveTo: "Which chat?",
+			shelfGiveNone: "No chat is working right now",
+			shelfFile: "Look at this file: {p}",
+			shelfCopy: "Copy file",
+			shelfDrop: "Drop it on the shelf",
+			clockTimer: "Timer",
+			clockWatch: "Stopwatch",
+			start: "Start",
+			pause: "Pause",
+			resume: "Resume",
+			dialHint: "scroll to set",
+			dialUntil: "until {t}",
+			welcomeConnect: "Connect",
+			welcomeSubConnect: "Connect Claude Code and its chats get desks here",
+			stAnswers: "answer|answers",
+			stHours: "By hour",
+			stWeek: "Week",
+			stProjects: "Projects",
+			stDone: "Done",
+			stDoneNone: "What gets done today shows up here",
+			stEmpty: "The studio is free",
+			stEmptySub: "Start a chat in Claude Code and someone sits down here",
+			stWork: "{t} of work",
+			updateLatest: "You have the latest version",
+			updateHint: "Compares with the latest version on GitHub",
+			sUpdates: "Updates",
+			updateGet: "Download {v}",
+			updateLook: "Checking…",
+			updateOffline: "Could not check",
 			cpuLabel: "Processor",
 			memLabel: "Memory",
 			sNotesFile: "Quick notes file",
@@ -285,7 +383,7 @@
 			updateInstall: "Install",
 			updateCheck: "Check",
 			welcomeTitle: "Maestro is ready",
-			welcomeSub: "Hover for player, click for agents and modes",
+			welcomeSub: "Point at the top of the screen: your Claude Code chats and music live there",
 			welcomeStart: "Got it",
 			dismiss: "Dismiss",
 			minAgo: "{n}m",
@@ -392,9 +490,9 @@
 	}
 	function fmtTime(sec) {
 		sec = Math.max(0, Math.round(Number(sec) || 0));
-		var m = Math.floor(sec / 60);
+		var h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60;
 		var s = sec % 60;
-		return m + ":" + (s < 10 ? "0" : "") + s;
+		return (h ? h + ":" + (m < 10 ? "0" : "") : "") + m + ":" + (s < 10 ? "0" : "") + s;
 	}
 	function fmtAgo(lang, sinceMs, nowMs) {
 		if (!sinceMs) return "";
@@ -413,6 +511,17 @@
 		return days === 1 ? t(lang, "yesterday") : d.toLocaleDateString(loc, { day: "numeric", month: "short" });
 	}
 	/** Сколько осталось: «2 ч», «4 дн». */
+	/** Число со словом в нужной форме: «1 ответ», «3 ответа», «19 ответов». */
+	function form(lang, n, key) {
+		var f = t(lang, key).split("|"), d = n % 10, h = n % 100;
+		if (getLang(lang) !== "ru") return f[n === 1 ? 0 : 1];
+		return f[d === 1 && h !== 11 ? 0 : d > 1 && d < 5 && (h < 12 || h > 14) ? 1 : 2];
+	}
+	/** Сколько заняла работа: «45 мин», «1 ч 20 мин». */
+	function fmtSpan(lang, ms) {
+		var min = Math.max(1, Math.round(ms / 60000)), h = Math.floor(min / 60), ru = getLang(lang) === "ru";
+		return ((h ? h + (ru ? " ч " : " h ") : "") + (min % 60 || !h ? min % 60 + (ru ? " мин" : " min") : "")).trim();
+	}
 	function fmtLeft(lang, ms, nowMs) {
 		var min = Math.max(1, Math.round((ms - (nowMs || Date.now())) / 60000)), ru = getLang(lang) === "ru";
 		if (min < 60) return min + (ru ? " мин" : " min");
@@ -472,7 +581,7 @@
 		if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + u[1];
 		return (bytes / (1024 * 1024)).toFixed(1) + u[2];
 	}
-	var api = { t: t, getLang: getLang, fmtTime: fmtTime, fmtAgo: fmtAgo, fmtDay: fmtDay, fmtLeft: fmtLeft, humanPermission: humanPermission, fmtSize: fmtSize };
+	var api = { t: t, getLang: getLang, fmtTime: fmtTime, fmtAgo: fmtAgo, fmtDay: fmtDay, fmtLeft: fmtLeft, fmtSpan: fmtSpan, form: form, humanPermission: humanPermission, fmtSize: fmtSize };
 	if (typeof module !== "undefined" && module.exports) module.exports = api;
 	root.MaestroI18n = api;
 })(typeof window !== "undefined" ? window : globalThis);

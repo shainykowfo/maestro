@@ -1,6 +1,6 @@
 //! 15 разных файлов настроек: подключить → отключить → файл побайтно прежний.
 
-use agents::claude::{connect, disconnect, events, is_connected, plan, Target};
+use agents::claude::{connect, disconnect, events, is_connected, plan, refresh, Target};
 use agents::text::Lang;
 use serde_json::Value;
 use std::fs;
@@ -185,6 +185,26 @@ fn what_looks_like_ours_stays() {
     fs::write(&t.settings, edited).unwrap();
     disconnect(&t, Lang::Ru).unwrap();
     assert_eq!(fs::read_to_string(&t.settings).unwrap(), src.replace("\"opus\"", "\"haiku\""));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn new_version_renews_only_its_own_lines() {
+    let (mut t, dir) = setup("refresh", Some(FOREIGN.as_bytes()));
+    assert!(!refresh(&t, Lang::Ru).unwrap(), "не подключено — не лезем");
+    connect(&t, Lang::Ru).unwrap();
+    assert!(!refresh(&t, Lang::Ru).unwrap());
+    // Прошлая версия ставила иное время ожидания.
+    let old = fs::read_to_string(&t.settings).unwrap().replace("\"timeout\": 5", "\"timeout\": 9");
+    fs::write(&t.settings, &old).unwrap();
+    let hook = std::mem::replace(&mut t.hook, dir.join("claude").join("other.exe"));
+    fs::write(&t.hook, b"x").unwrap();
+    assert!(!refresh(&t, Lang::Ru).unwrap(), "записи другой копии");
+    t.hook = hook;
+    assert!(refresh(&t, Lang::Ru).unwrap());
+    assert!(!fs::read_to_string(&t.settings).unwrap().contains("\"timeout\": 9"));
+    disconnect(&t, Lang::Ru).unwrap();
+    assert_eq!(value(&fs::read(&t.settings).unwrap()), value(FOREIGN.as_bytes()));
     let _ = fs::remove_dir_all(dir);
 }
 

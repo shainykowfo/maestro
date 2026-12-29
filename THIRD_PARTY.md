@@ -7,6 +7,7 @@ Maestro is built with open-source components and patterns under permissive licen
 - **windows-rs** (MIT / Apache-2.0) — Win32, WinRT GSMTC, WASAPI, COM, OLE drag-and-drop bindings.
 - **image** (MIT / Apache-2.0) — cover art decoding and thumbnail generation.
 - **rustfft** (MIT / Apache-2.0) — FFT for 24-band audio spectrum visualization.
+- **zip** (MIT), **flate2**, **reqwest** and **rustls** (MIT / Apache-2.0) — archives from the shelf and the version check.
 - **serde / serde_json / base64 / tokio** (MIT / Apache-2.0).
 - **Atoll** (Fuwni/dynamic-island-windows, MIT) and **SelaBar** (kyyyyraa/SelaBar, MIT): ideas for how the island opens and closes. The pixel people, the icon and the layout are original.
 

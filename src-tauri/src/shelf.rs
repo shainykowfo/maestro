@@ -37,6 +37,9 @@ impl Shelf {
         if items.len() > MAX_ITEMS {
             items.truncate(MAX_ITEMS);
         }
+        for it in &mut items {
+            it.thumb = None;
+        }
         let max_id = items
             .iter()
             .filter_map(|i| i.id.parse::<u64>().ok())
@@ -96,6 +99,31 @@ impl Shelf {
             self.save();
         }
         added
+    }
+
+    /// Картинки к файлам на диск не пишутся: после запуска их рисуем заново, в стороне от окна.
+    pub fn without_thumbs(&self) -> Vec<(String, String, String)> {
+        self.items.iter().filter(|i| i.thumb.is_none()).map(|i| (i.id.clone(), i.path.clone(), i.kind.clone())).collect()
+    }
+
+    pub fn set_thumb(&mut self, id: &str, thumb: Option<String>) {
+        if let Some(it) = self.items.iter_mut().find(|i| i.id == id) {
+            it.thumb = thumb;
+        }
+    }
+
+    /// Пути по номерам; без номеров — вся полка. `images` оставляет только картинки.
+    pub fn paths(&self, ids: &[String], images: bool) -> Vec<PathBuf> {
+        self.items
+            .iter()
+            .filter(|i| (ids.is_empty() || ids.contains(&i.id)) && (!images || i.kind == "image"))
+            .map(|i| PathBuf::from(&i.path))
+            .collect()
+    }
+
+    pub fn clear(&mut self) {
+        self.items.clear();
+        self.save();
     }
 
     pub fn remove(&mut self, id: &str) -> bool {
@@ -169,18 +197,22 @@ fn is_image_ext(path: &Path) -> bool {
     )
 }
 
-fn make_thumb(path: &Path, kind: &str) -> Option<String> {
+pub fn make_thumb(path: &Path, kind: &str) -> Option<String> {
     if kind == "image" {
         if let Ok(meta) = fs::metadata(path) {
             // Avoid loading giant raw images into memory just for a tiny shelf thumbnail
             if meta.len() <= 20 * 1024 * 1024 {
-                if let Ok(img) = image::open(path) {
-                    let thumb = img.thumbnail(96, 96);
+                if let Ok(img) = crate::files::picture(path) {
+                    use base64::Engine;
+                    let thumb = img.thumbnail(260, 180);
+                    let b64 = |b: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(b);
                     let mut buf = std::io::Cursor::new(Vec::new());
-                    if thumb.write_to(&mut buf, image::ImageFormat::Png).is_ok() {
-                        use base64::Engine;
-                        let b64 = base64::engine::general_purpose::STANDARD.encode(buf.into_inner());
-                        return Some(format!("data:image/png;base64,{b64}"));
+                    if !thumb.color().has_alpha() {
+                        if let Ok(bytes) = crate::files::jpeg(&thumb, 82) {
+                            return Some(format!("data:image/jpeg;base64,{}", b64(bytes)));
+                        }
+                    } else if thumb.write_to(&mut buf, image::ImageFormat::Png).is_ok() {
+                        return Some(format!("data:image/png;base64,{}", b64(buf.into_inner())));
                     }
                 }
             }

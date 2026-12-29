@@ -4,8 +4,8 @@
 //! `maestro-hook hook [--pipe имя]`        событие из хука
 //! `maestro-hook statusline [--pipe имя]`  строка состояния: только лимиты
 
-use maestro_hook::{build_request, now_ms, pipe, procs, read_frame, write_frame, Reply};
-use maestro_hook::{permission_output, MAX_INPUT, MODE_ENV, WAIT_SECS};
+use maestro_hook::{build_request, is_stop, now_ms, pipe, procs, read_frame, write_frame, Reply};
+use maestro_hook::{permission_output, stop_output, MAX_INPUT, MODE_ENV, WAIT_SECS};
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::sync::mpsc;
@@ -47,6 +47,7 @@ fn run() {
     let procs = if kind == "event" { procs::ancestors() } else { Vec::new() };
     let request = build_request(kind, &raw, at, procs);
     let wait = request.wait;
+    let stop = kind == "event" && is_stop(&raw);
 
     // Весь обмен в отдельном потоке: зависший Maestro не держит Claude.
     // `None` — просьба записана, `Some` — пришёл ответ.
@@ -65,9 +66,12 @@ fn run() {
     // Отправку дожидаемся всегда (на занятом ПК поток стартует не сразу),
     // подтверждение — коротко: событие уже в канале и не пропадёт.
     let Ok(None) = rx.recv_timeout(Duration::from_millis(1000)) else { return };
-    let ack = if wait { Duration::from_millis(1500) } else { Duration::from_millis(100) };
+    let ack = if wait || stop { Duration::from_millis(1500) } else { Duration::from_millis(100) };
     let Ok(Some(first)) = rx.recv_timeout(ack) else { return };
     if !wait {
+        if let Some(out) = stop_output(&first).filter(|_| stop) {
+            print(&out);
+        }
         return;
     }
     let reply = if first.decision == "ok" {
@@ -79,8 +83,12 @@ fn run() {
         first
     };
     if let Some(out) = permission_output(&raw, &reply) {
-        let mut stdout = std::io::stdout();
-        let _ = stdout.write_all(out.as_bytes());
-        let _ = stdout.flush();
+        print(&out);
     }
+}
+
+fn print(out: &str) {
+    let mut stdout = std::io::stdout();
+    let _ = stdout.write_all(out.as_bytes());
+    let _ = stdout.flush();
 }

@@ -10,6 +10,8 @@ use std::sync::mpsc::Sender;
 
 const MAX_SESSIONS: usize = 40;
 const MAX_STEPS: usize = 20;
+const MAX_PLAN: usize = 60;
+const MAX_WORDS: usize = 4000;
 const MAX_ASKS: usize = 30;
 /// Сколько держать оборвавшийся сеанс в списке.
 const BROKEN_MS: u64 = 10 * 60_000;
@@ -67,6 +69,18 @@ pub struct Session {
     pub steps: Vec<Step>,
     #[serde(skip)]
     pub subagents: BTreeSet<String>,
+    /// Слова человека из Maestro, которые чат ещё не прочитал.
+    #[serde(skip)]
+    pub words: Vec<String>,
+    /// План чата: пункт и где он (0 — впереди, 1 — сейчас, 2 — готов).
+    #[serde(skip)]
+    pub plan: Vec<(String, u8)>,
+    /// План живёт только до следующего сообщения человека.
+    #[serde(skip)]
+    plan_short: bool,
+    /// Сколько пунктов прежних планов уже убрано: номера задач идут подряд.
+    #[serde(skip)]
+    plan_base: usize,
     /// Когда последний раз читали название чата из его журнала.
     #[serde(skip)]
     pub title_at: u64,
@@ -80,6 +94,61 @@ pub struct Session {
 }
 
 impl Session {
+    /// Читает план из списков дел самого Claude Code.
+    fn note_plan(&mut self, tool: &str, input: &Value) {
+        let mark = |v: &Value| match v["status"].as_str() {
+            Some("completed") => 2,
+            Some("in_progress") => 1,
+            _ => 0,
+        };
+        let short = tool == "update_plan" || tool.ends_with("__update_plan");
+        let list = if tool == "TodoWrite" { &input["todos"] } else if short { &input["items"] } else { &Value::Null };
+        if let Some(items) = list.as_array() {
+            self.plan = items.iter().take(MAX_PLAN).map(|i| (one_line(i["content"].as_str().unwrap_or(""), 90), mark(i))).collect();
+            self.plan_short = short;
+        } else if short {
+            for n in input["done"].as_array().into_iter().flatten().filter_map(Value::as_u64) {
+                if let Some(p) = self.plan.get_mut((n as usize).wrapping_sub(1)) {
+                    p.1 = 2;
+                }
+            }
+            if input["advance"] == true {
+                self.plan.iter_mut().filter(|p| p.1 == 1).for_each(|p| p.1 = 2);
+            }
+            let next = input["start"].as_u64().map(|n| (n as usize).wrapping_sub(1)).or_else(|| self.plan.iter().position(|p| p.1 == 0));
+            if let Some(p) = next.filter(|_| !self.plan.iter().any(|p| p.1 == 1)).and_then(|n| self.plan.get_mut(n)) {
+                p.1 = 1;
+            }
+        } else if tool == "TaskCreate" && self.plan.len() < MAX_PLAN {
+            if self.plan_short {
+                self.plan.clear();
+                self.plan_short = false;
+            }
+            self.plan.push((one_line(input["subject"].as_str().unwrap_or(""), 90), 0));
+        } else if tool == "TaskUpdate" && !self.plan_short {
+            let id = input["taskId"].as_str().and_then(|t| t.parse::<usize>().ok()).unwrap_or(0);
+            if let Some(p) = self.plan.get_mut(id.wrapping_sub(self.plan_base + 1)) {
+                if input["status"].is_string() {
+                    p.1 = mark(input);
+                }
+            }
+        }
+    }
+
+    /// Новое сообщение человека: сделанный или одноразовый план больше не нужен.
+    fn fresh_plan(&mut self) {
+        if self.plan_short || self.plan.iter().all(|p| p.1 == 2) {
+            self.plan_base += if self.plan_short { 0 } else { self.plan.len() };
+            self.plan.clear();
+            self.plan_short = false;
+        }
+    }
+
+    fn plan_json(&self) -> Value {
+        let now = self.plan.iter().find(|p| p.1 == 1).or_else(|| self.plan.iter().find(|p| p.1 == 0));
+        json!({"done": self.plan.iter().filter(|p| p.1 == 2).count(), "total": self.plan.len(), "now": now.map(|p| &p.0)})
+    }
+
     fn helper(&mut self, id: String, at: u64) {
         if self.closed.get(&id).is_none_or(|end| *end < at) {
             self.subagents.insert(id);
@@ -195,6 +264,40 @@ impl Sessions {
         }
     }
 
+    /// Человек пишет работающему чату: слова ждут, пока чат закончит ответ.
+    pub fn say(&mut self, id: &str, text: &str, lang: Lang) -> Result<(), &'static str> {
+        let Some(s) = self.map.get_mut(id) else {
+            return Err(lang.t("Такого сеанса уже нет", "That session is gone"));
+        };
+        if !matches!(s.state, State::Working | State::Waiting) {
+            return Err(lang.t("Чат уже закончил — открой его и напиши там", "This chat has finished: open it and write there"));
+        }
+        let text = cut(text.trim(), MAX_WORDS);
+        if text.is_empty() || s.words.len() >= 10 {
+            return Err(lang.t("Нечего отправить", "Nothing to send"));
+        }
+        s.words.push(text);
+        Ok(())
+    }
+
+    /// Чат собрался закончить, а слова ещё не прочитаны: отдаём их, и он продолжает.
+    pub fn hand_over(&mut self, id: &str, lang: Lang, now: u64) -> Option<String> {
+        let s = self.map.get_mut(id).filter(|s| !s.words.is_empty())?;
+        let words = std::mem::take(&mut s.words).join("\n\n");
+        s.work_again();
+        s.action = lang.t("Читает твоё сообщение", "Reading your message").into();
+        s.steps.push(Step { text: s.action.clone(), at: now });
+        if s.steps.len() > MAX_STEPS {
+            s.steps.remove(0);
+        }
+        s.seen = now;
+        let head = lang.t(
+            "Пока ты работал, пользователь написал тебе через Maestro:",
+            "While you were working, the user sent you this through Maestro:",
+        );
+        Some(format!("{head}\n\n{words}"))
+    }
+
     pub fn apply(&mut self, req: &Request, lang: Lang, now: u64) -> Changes {
         let ev = &req.event;
         let mut ch = Changes::default();
@@ -256,6 +359,7 @@ impl Sessions {
                 s.since = now;
                 s.steps.clear();
                 s.last_message.clear();
+                s.fresh_plan();
                 s.turn_at = at;
                 self.keep_waiting(id, lang);
                 ch.agents = true;
@@ -269,8 +373,9 @@ impl Sessions {
                 if s.state != State::Waiting {
                     s.state = State::Working;
                 }
-                if let Some(a) = agent {
-                    s.helper(a, at);
+                match agent {
+                    Some(a) => s.helper(a, at),
+                    None => s.note_plan(tool, input),
                 }
                 s.action.clone_from(&text);
                 if s.steps.last().is_none_or(|x| x.text != text) {
@@ -550,6 +655,12 @@ impl Sessions {
                         o[key] = json!(value);
                     }
                 }
+                if !s.plan.is_empty() {
+                    o["plan"] = s.plan_json();
+                }
+                if !s.words.is_empty() {
+                    o["words"] = json!(s.words.len());
+                }
                 o
             })
             .collect();
@@ -633,6 +744,49 @@ mod tests {
         late["tool_name"] = json!("Read");
         s.apply(&req(20, late), Lang::Ru, 31);
         assert_eq!(state(&s, "a"), Some(State::Done));
+    }
+
+    #[test]
+    fn words_wait_for_the_end_of_the_answer() {
+        let mut s = Sessions::new(1);
+        s.apply(&req(1, ev("UserPromptSubmit", "a")), Lang::Ru, 1);
+        assert!(s.hand_over("a", Lang::Ru, 2).is_none());
+        assert!(s.say("a", "  ", Lang::Ru).is_err() && s.say("b", "x", Lang::Ru).is_err());
+        s.say("a", "проверь тесты", Lang::Ru).unwrap();
+        s.say("a", "и собери", Lang::Ru).unwrap();
+        assert_eq!(s.agents_json(|_| true)["list"][0]["words"], 2);
+        let text = s.hand_over("a", Lang::Ru, 3).unwrap();
+        assert!(text.ends_with("проверь тесты\n\nи собери"), "{text}");
+        assert!(s.hand_over("a", Lang::Ru, 4).is_none());
+        assert_eq!(state(&s, "a"), Some(State::Working));
+        s.apply(&req(5, ev("Stop", "a")), Lang::Ru, 5);
+        assert!(s.say("a", "ещё", Lang::Ru).is_err());
+    }
+
+    #[test]
+    fn plan_follows_the_lists_of_claude() {
+        let mut s = Sessions::new(1);
+        let use_tool = |s: &mut Sessions, at: u64, tool: &str, input: Value| {
+            let mut e = ev("PreToolUse", "a");
+            e["tool_name"] = json!(tool);
+            e["tool_input"] = input;
+            s.apply(&req(at, e), Lang::Ru, at);
+            s.agents_json(|_| true)["list"][0]["plan"].clone()
+        };
+        let p = use_tool(&mut s, 1, "TodoWrite", json!({"todos": [{"content": "один", "status": "completed"}, {"content": "два", "status": "in_progress"}]}));
+        assert_eq!(p, json!({"done": 1, "total": 2, "now": "два"}));
+        let p = use_tool(&mut s, 2, "mcp__x__update_plan", json!({"items": [{"content": "а", "status": "in_progress"}, {"content": "б", "status": "pending"}]}));
+        assert_eq!(p, json!({"done": 0, "total": 2, "now": "а"}));
+        let p = use_tool(&mut s, 3, "mcp__x__update_plan", json!({"advance": true}));
+        assert_eq!(p, json!({"done": 1, "total": 2, "now": "б"}));
+        s.apply(&req(4, ev("UserPromptSubmit", "a")), Lang::Ru, 4);
+        assert!(s.map["a"].plan.is_empty());
+        use_tool(&mut s, 5, "TaskCreate", json!({"subject": "раз"}));
+        use_tool(&mut s, 6, "TaskUpdate", json!({"taskId": "1", "status": "completed"}));
+        s.apply(&req(7, ev("UserPromptSubmit", "a")), Lang::Ru, 7);
+        use_tool(&mut s, 8, "TaskCreate", json!({"subject": "два"}));
+        let p = use_tool(&mut s, 9, "TaskUpdate", json!({"taskId": "2", "status": "in_progress"}));
+        assert_eq!(p, json!({"done": 0, "total": 1, "now": "два"}));
     }
 
     #[test]

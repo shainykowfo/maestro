@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maestro</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<div class="win">
+	<main class="left">
+		<section class="scene" id="scene"><div class="tags" id="tags"></div></section>
+		<section class="cards" id="cards"></section>
+	</main>
+	<aside class="right">
+		<section class="tile day"><h2 id="lDay"></h2><div class="day-nums"><b id="dayN"></b><span id="dayT"></span></div><div class="hours" id="hours"></div><div class="hour-marks" aria-hidden="true"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></section>
+		<section class="tile" id="limitsTile" hidden><div id="limits"></div></section>
+		<section class="tile"><h2 id="lWeek"></h2><div class="week" id="week"></div></section>
+		<section class="tile" id="projectsTile"><h2 id="lProjects"></h2><div id="projects"></div></section>
+		<section class="tile done"><h2 id="lDone"></h2><div class="done-list" id="done"></div></section>
+	</aside>
+</div>
+<script src="js/i18n.js"></script>
+<script src="js/stats.js"></script>
+<script src="js/mock.js"></script>
+<script src="js/bridge.js"></script>
+<script src="js/office.js"></script>
+<script src="js/studio.js"></script>
+</body>
+</html>

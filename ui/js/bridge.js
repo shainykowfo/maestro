@@ -19,9 +19,16 @@
 		tauriEvent.listen("maestro", function (e) {
 			if (e && e.payload) emit(e.payload);
 		}).catch(function (err) { console.error("listen failed", err); });
-		tauriEvent.listen("tauri://drag-drop", function (e) {
+		// файлы принимает остров, остальные окна их не считают второй раз
+		if (!root.document.getElementById("island")) tauriEvent = null;
+		if (tauriEvent) tauriEvent.listen("tauri://drag-drop", function (e) {
+			emit({ type: "drag", on: false });
 			if (e.payload && e.payload.paths) invoke("shelf.add", { paths: e.payload.paths });
 		}).catch(function () {});
+		if (tauriEvent) tauriEvent.listen("tauri://drag-enter", function (e) {
+			if (e.payload && e.payload.paths && e.payload.paths.length) emit({ type: "drag", on: true });
+		}).catch(function () {});
+		if (tauriEvent) tauriEvent.listen("tauri://drag-leave", function () { emit({ type: "drag", on: false }); }).catch(function () {});
 	} else if (root.MaestroMock && typeof root.MaestroMock.onEvent === "function") {
 		root.MaestroMock.onEvent(emit);
 	}

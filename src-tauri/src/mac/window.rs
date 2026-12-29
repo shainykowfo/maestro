@@ -21,6 +21,8 @@ fn on_main(window: isize, f: impl FnOnce(*mut AnyObject) + Send + 'static) {
     }
 }
 
+pub fn dark_caption(_window: isize, _rgb: u32) {}
+
 pub fn init_overlay(window: isize) {
     on_main(window, |w| unsafe {
         // canJoinAllSpaces | stationary | ignoresCycle | fullScreenAuxiliary

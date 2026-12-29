@@ -38,7 +38,7 @@
 		agents: [ { id: "sess-voxly", project: "Voxly", title: "Ускорить распознавание и убрать паузы", state: "waiting",
 				action: "Ждёт разрешения: npm run build", since: now - 12 * 60000, steps: [{ text: "Читает flow.rs", at: now - 13 * 60000 }], subagents: 1,
 				 lastMessage: "Собрал релизную конфигурацию, осталось проверить запуск.", }, { id: "sess-jarvis", project: "Website", title: "Сводка открытых задач за день", state: "working",
-				action: "Читает заметки проекта", since: now - 4 * 60000, steps: [], subagents: 0, lastMessage: "", }, { id: "sess-maestro", project: "Maestro", title: "Собрать интерфейс острова", state: "done", action: "Готово",
+				action: "Читает заметки проекта", since: now - 4 * 60000, steps: [], subagents: 0, lastMessage: "", plan: { done: 2, total: 5, now: "Собрать сводку" }, }, { id: "sess-maestro", project: "Maestro", title: "Собрать интерфейс острова", state: "done", action: "Готово",
 				since: now - 25 * 60000, steps: [], subagents: 2, lastMessage: "Все 12 проверок интерфейса прошли без ошибок.", },
 		],
 		ask: [],
@@ -57,7 +57,7 @@
 		settings: { language: "ru", skin: "black", screen: "main", autostart: true, hideFullscreen: true, quietFrom: "23:00", quietTo: "08:00", hotkeyToggle: "Ctrl+Alt+N",
 			hotkeyAllow: "Ctrl+Alt+Y", hotkeyDeny: "Ctrl+Alt+D", sounds: true, music: true, agents: true, modesDir: "C:\\Documents\\Maestro\\modes",
 			boardDir: "C:\\Documents\\Maestro\\board", shelf: true, hud: true, reducedMotion: "system", claudeConnected: true, openChat: true, modes: true },
-		update: { state: "none", version: "0.2.0", progress: 0 },
+		update: { state: "none", version: "0.3.0", progress: 0 },
 	};
 	function send(ev) {
 		if (eventCb) eventCb(ev);
@@ -81,6 +81,24 @@
 		run.changes = [ { path: "C:\\vault\\Ошибки и уроки.md", name: "Ошибки и уроки.md", created: false, added: 2, removed: 0 }, { path: "C:\\vault\\Мигание монитора.md", name: "Мигание монитора.md", created: false, added: 1, removed: 1 }, { path: "C:\\vault\\Проверка поиска.md", name: "Проверка поиска.md", created: true, added: 14, removed: 0 } ];
 		run.cards = [ { id: "1", title: "Проверка приложений перед словом «готово»", why: "28 декабря ты дважды получил сырое приложение", plan: "Короткий список проверок", state: "new" }, { id: "2", title: "Замерить скорость голосовых команд", why: "Три жалобы за неделю", plan: "20 команд поверх громкого видео", state: "new" } ];
 	}
+	/** Выдуманный рабочий день: чтобы итог дня и неделя были видны и без программы. */
+	(function seedDay() {
+		if (localStorage.maestroLog) return;
+		var log = [], days = {}, d = new Date(), names = ["Voxly", "Website", "Maestro", "Voxly", "Maestro"], ids = ["sess-voxly", "sess-jarvis", "sess-maestro"];
+		var start = new Date(); start.setHours(0, 5, 0, 0);
+		for (var i = 0, at = Math.max(+start, now - 9.4 * 3600000); at < now - 600000; i++) {
+			var took = (4 + (i * 7) % 23) * 60000;
+			at += took + ((i * 5) % 4 ? 6 : 38) * 60000;
+			if (at < now) log.push([at, took, ids[i % 3], names[i % 5]]);
+		}
+		for (var n = 6; n >= 0; n--) {
+			var x = new Date(d); x.setDate(d.getDate() - n);
+			var k = [x.getFullYear(), x.getMonth() + 1, x.getDate()].map(function (v) { return String(v).padStart(2, "0"); }).join("-");
+			days[k] = n ? [[9, 14, 6, 17, 3, 12][6 - n], 7200000] : [log.length, log.reduce(function (m, r) { return m + r[1]; }, 0)];
+		}
+		localStorage.maestroLog = JSON.stringify(log);
+		localStorage.maestroDays = JSON.stringify(days);
+	})();
 	function sendAll() {
 		send({ type: "settings", value: JSON.parse(JSON.stringify(state.settings)) });
 		send({ type: "media", players: state.media.players, active: state.media.active });
@@ -161,6 +179,22 @@
 					send({ type: "media", players: state.media.players, active: state.media.active });
 				}
 				return { ok: true };
+			case "agent.say":
+				state.agents.forEach(function (a) { if (a.id === args.session) a.words = (a.words || 0) + 1; });
+				send({ type: "agents", list: state.agents });
+				return { ok: true };
+			case "openStudio":
+			case "shelf.copy":
+			case "shelf.open":
+				return { ok: true };
+			case "shelf.clear":
+				state.shelf = [];
+				send({ type: "shelf", list: state.shelf });
+				return { ok: true };
+			case "shelf.make":
+				state.shelf = state.shelf.concat([{ id: "m" + Date.now(), path: "C:\\Pictures\\ref." + args.what, name: "ref." + (args.what === "small" ? "jpg" : args.what), kind: args.what === "pdf" || args.what === "zip" ? "file" : "image", size: 91200, thumb: "" }]);
+				send({ type: "shelf", list: state.shelf });
+				return { ok: true, names: ["ref." + (args.what === "small" ? "jpg" : args.what)] };
 			case "agent.focus":
 			case "agent.folder":
 				return { ok: true };
@@ -244,11 +278,11 @@
 			case "openSettings":
 				return { ok: true, opened: args.section || "general" };
 			case "update.check":
-				state.update = { state: "available", version: "0.2.0", progress: 0 };
+				state.update = { state: "available", version: "0.3.0", progress: 0 };
 				send({ type: "update", state: state.update.state, version: state.update.version, progress: state.update.progress });
 				return { ok: true };
 			case "update.install":
-				state.update = { state: "ready", version: "0.2.0", progress: 1 };
+				state.update = { state: "ready", version: "0.3.0", progress: 1 };
 				send({ type: "update", state: state.update.state, version: state.update.version, progress: state.update.progress });
 				return { ok: true };
 			case "quit":

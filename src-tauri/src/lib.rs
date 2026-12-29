@@ -11,6 +11,7 @@ pub mod platform;
 pub mod platform;
 mod settings;
 mod shape;
+mod files;
 mod shelf;
 mod tools;
 mod updates;
@@ -188,14 +189,77 @@ fn open_settings(app: &AppHandle, section: Option<&str>) -> Result<(), String> {
         Some(args) => win.additional_browser_args(&args),
         None => win,
     };
-    win
-        .title("Maestro")
+    win.title("Maestro")
+        .theme(Some(tauri::Theme::Dark))
+        .background_color(tauri::window::Color(11, 11, 14, 255))
         .inner_size(860.0, 620.0)
         .min_inner_size(640.0, 480.0)
         .center()
         .build()
-        .map(|_| ())
+        .map(|w| {
+            if let Some(h) = overlay_hwnd(&w) {
+                platform::window::dark_caption(h, 0x0E0E12);
+            }
+        })
         .map_err(|e| e.to_string())
+}
+
+/// Большое окно: вся студия, итог дня и карточки чатов.
+fn open_studio(app: &AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("studio") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    let win = WebviewWindowBuilder::new(app, "studio", WebviewUrl::App("studio.html".into()));
+    #[cfg(windows)]
+    let win = match app.config().app.windows.first().and_then(|w| w.additional_browser_args.clone()) {
+        Some(args) => win.additional_browser_args(&args),
+        None => win,
+    };
+    win.title("Maestro")
+        .inner_size(1180.0, 740.0)
+        .min_inner_size(960.0, 620.0)
+        .theme(Some(tauri::Theme::Dark))
+        .background_color(tauri::window::Color(14, 14, 18, 255))
+        .center()
+        .build()
+        .map(|w| {
+            if let Some(h) = overlay_hwnd(&w) {
+                platform::window::dark_caption(h, 0x0E0E12);
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+/// Действие с файлами полки: новый файл ложится рядом с исходным и сразу на полку.
+fn make_files(app: &AppHandle, what: &str, ids: &[String]) -> Value {
+    let core = app.state::<Core>();
+    let lang = core.settings.lock().unwrap().language.clone();
+    let paths = core.shelf.lock().unwrap().paths(ids, what != "zip");
+    if paths.is_empty() {
+        return json!({ "ok": false, "error": if lang == "en" { "No pictures here" } else { "Здесь нет картинок" } });
+    }
+    let made: Result<Vec<PathBuf>, String> = match what {
+        "small" => paths.iter().map(|p| files::to_small(p, &lang)).collect(),
+        "jpg" => paths.iter().map(|p| files::to_jpg(p)).collect(),
+        "pdf" => files::to_pdf(&paths).map(|p| vec![p]),
+        "zip" => files::to_zip(&paths).map(|p| vec![p]),
+        _ => Err(what.into()),
+    };
+    match made {
+        Ok(list) => {
+            let names: Vec<String> = list.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+            let snap = {
+                let mut shelf = core.shelf.lock().unwrap();
+                shelf.add_paths(list.iter().map(|p| p.to_string_lossy().into_owned()).collect());
+                shelf.snapshot_event()
+            };
+            emit_maestro(app, snap);
+            json!({ "ok": true, "names": names })
+        }
+        Err(e) => json!({ "ok": false, "error": e }),
+    }
 }
 
 fn emit_all_snapshots(app: &AppHandle) {
@@ -300,6 +364,40 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
             };
             emit_maestro(&app, snap);
             json!({ "ok": removed })
+        }
+        "shelf.make" => {
+            let what = args["what"].as_str().unwrap_or("").to_string();
+            let ids: Vec<String> = args["ids"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            tauri::async_runtime::spawn_blocking(move || make_files(&app, &what, &ids))
+                .await
+                .unwrap_or_else(|e| json!({ "ok": false, "error": e.to_string() }))
+        }
+        "shelf.copy" => {
+            let ids: Vec<String> = args["id"].as_str().map(str::to_string).into_iter().collect();
+            let paths = app.state::<Core>().shelf.lock().unwrap().paths(&ids, false);
+            let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            match platform::shelf_os::copy_files(&paths) {
+                Ok(()) => json!({ "ok": true }),
+                Err(e) => json!({ "ok": false, "error": e }),
+            }
+        }
+        "shelf.clear" => {
+            let snap = {
+                let core = app.state::<Core>();
+                let mut shelf = core.shelf.lock().unwrap();
+                shelf.clear();
+                shelf.snapshot_event()
+            };
+            emit_maestro(&app, snap);
+            json!({ "ok": true })
+        }
+        "shelf.open" => {
+            let path = app.state::<Core>().shelf.lock().unwrap().get(args["id"].as_str().unwrap_or("")).map(|i| i.path.clone());
+            match path.map(|p| agents::desktop::open(std::path::Path::new(&p))) {
+                Some(Ok(())) => json!({ "ok": true }),
+                Some(Err(e)) => json!({ "ok": false, "error": e.to_string() }),
+                None => json!({ "ok": false, "error": "Файл не найден на полке" }),
+            }
         }
         "shelf.copyPath" => {
             let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("");
@@ -420,6 +518,10 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
                 Err(e) => json!({ "ok": false, "error": e }),
             }
         }
+        "openStudio" => match open_studio(&app) {
+            Ok(()) => json!({ "ok": true }),
+            Err(e) => json!({ "ok": false, "error": e }),
+        },
         "awake.set" => {
             tools::awake(args.get("on").and_then(Value::as_bool).unwrap_or(false));
             json!({ "ok": true })
@@ -464,6 +566,7 @@ fn on_screen_crash(app: &AppHandle) {
 }
 
 fn setup_tray(app: &AppHandle, autostart: bool) -> tauri::Result<()> {
+    let studio_item = MenuItem::with_id(app, "studio", "Открыть студию", true, None::<&str>)?;
     let settings_item = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
     let toggle_item = MenuItem::with_id(app, "toggle", "Показать / скрыть остров", true, None::<&str>)?;
     let autostart_item =
@@ -471,7 +574,7 @@ fn setup_tray(app: &AppHandle, autostart: bool) -> tauri::Result<()> {
     let sep = PredefinedMenuItem::separator(app)?;
     let restart_item = MenuItem::with_id(app, "restart", "Перезапустить", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle_item, &settings_item, &autostart_item, &sep, &restart_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&studio_item, &toggle_item, &settings_item, &autostart_item, &sep, &restart_item, &quit_item])?;
 
     *app.state::<Core>().autostart_item.lock().unwrap() = Some(autostart_item.clone());
 
@@ -483,6 +586,10 @@ fn setup_tray(app: &AppHandle, autostart: bool) -> tauri::Result<()> {
             "settings" => {
                 let app = app.clone();
                 std::thread::spawn(move || open_settings(&app, None));
+            }
+            "studio" => {
+                let app = app.clone();
+                std::thread::spawn(move || open_studio(&app));
             }
             "autostart" => {
                 let next = {
@@ -537,6 +644,14 @@ pub fn run() {
             set_island_visible(app, true);
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // остров закрывают из меню в трее; Alt+F4 и чужая команда «закрыть» не должны гасить программу
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                if w.label() == "island" {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![cmd])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -598,6 +713,22 @@ pub fn run() {
             }
             apply_window_position(&handle);
             let _ = setup_tray(&handle, initial_autostart);
+
+            // картинки файлов рисуем после старта: большие фото не задерживают окно
+            let thumbs = handle.clone();
+            std::thread::spawn(move || {
+                let core = thumbs.state::<Core>();
+                let list = core.shelf.lock().unwrap().without_thumbs();
+                if list.is_empty() {
+                    return;
+                }
+                for (id, path, kind) in list {
+                    let thumb = shelf::make_thumb(std::path::Path::new(&path), &kind);
+                    core.shelf.lock().unwrap().set_thumb(&id, thumb);
+                }
+                let snap = core.shelf.lock().unwrap().snapshot_event();
+                emit_maestro(&thumbs, snap);
+            });
 
             register_hotkeys(&handle);
 

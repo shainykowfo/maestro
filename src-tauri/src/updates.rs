@@ -1,5 +1,6 @@
 //! Signed button-driven updates modeled after Voxly (`tauri-plugin-updater`).
-//! Without a signing key in `tauri.conf.json` the app does not update itself: the button opens the releases page.
+//! Without a signing key in `tauri.conf.json` the app does not install updates itself: it asks GitHub
+//! for the latest version and opens its page when there is something newer.
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
@@ -47,6 +48,26 @@ fn emit_update(app: &AppHandle, state: &'static str, version: Option<String>, pr
     crate::emit_maestro(app, obj);
 }
 
+const PAGE: &str = "https://github.com/shainykowfo/maestro/releases/latest";
+
+/// Номер последнего выпуска. О человеке и компьютере в запросе ничего нет.
+async fn latest() -> Result<String, String> {
+    // без выбранного шифрования сборщик запроса роняет программу
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(12)).build().map_err(|e| e.to_string())?;
+    let ask = client.get("https://api.github.com/repos/shainykowfo/maestro/releases/latest").header("User-Agent", "maestro");
+    let text = ask.send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
+    let tag = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()));
+    tag.ok_or_else(|| "GitHub не назвал версию".into())
+}
+
+fn newer(a: &str, b: &str) -> bool {
+    let parts = |v: &str| v.split('.').map(|n| n.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0)).collect::<Vec<u32>>();
+    parts(a) > parts(b)
+}
+
 pub async fn check(app: AppHandle) -> Value {
     let pubkey = app
         .config()
@@ -57,10 +78,22 @@ pub async fn check(app: AppHandle) -> Value {
         .and_then(|v| v.as_str())
         .unwrap_or("");
     if pubkey.trim().is_empty() {
-        emit_update(&app, "none", None, None);
-        // Без ключа подписи программа сама не обновляется: показываем страницу с выпусками.
-        let _ = agents::desktop::open(std::path::Path::new("https://github.com/shainykowfo/maestro/releases/latest"));
-        return json!({ "ok": true, "state": "none" });
+        emit_update(&app, "checking", None, None);
+        let now = app.package_info().version.to_string();
+        return match latest().await {
+            Ok(v) if newer(&v, &now) => {
+                emit_update(&app, "available", Some(v.clone()), None);
+                json!({ "ok": true, "state": "available", "version": v })
+            }
+            Ok(_) => {
+                emit_update(&app, "none", Some(now), None);
+                json!({ "ok": true, "state": "none" })
+            }
+            Err(e) => {
+                emit_update(&app, "offline", None, None);
+                json!({ "ok": false, "error": e })
+            }
+        };
     }
     let update = match app.updater().and_then(|u| Ok(u)) {
         Ok(u) => match u.check().await {
@@ -114,7 +147,10 @@ pub async fn check(app: AppHandle) -> Value {
 pub fn install(app: &AppHandle) -> Value {
     let maybe = app.state::<Updates>().ready.lock().unwrap().take();
     let Some((update, bytes)) = maybe else {
-        return json!({ "ok": false, "error": "Нет скачанного обновления" });
+        return match agents::desktop::open(std::path::Path::new(PAGE)) {
+            Ok(()) => json!({ "ok": true, "state": "page" }),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }),
+        };
     };
     match update.restart_after_install(true).install(bytes) {
         Ok(()) => {
@@ -124,5 +160,24 @@ pub fn install(app: &AppHandle) -> Value {
             emit_update(app, "failed", None, None);
             json!({ "ok": false, "error": e.to_string() })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{latest, newer};
+
+    /// Настоящий запрос: cargo test -- --ignored
+    #[tokio::test]
+    #[ignore]
+    async fn github_names_a_version() {
+        let v = latest().await.unwrap();
+        assert!(newer(&v, "0.0.1"), "{v}");
+    }
+
+    #[test]
+    fn versions_compare_by_numbers() {
+        assert!(newer("0.10.0", "0.9.9") && newer("1.0.0", "0.3.0") && newer("0.3.1", "0.3.0"));
+        assert!(!newer("0.3.0", "0.3.0") && !newer("0.2.9", "0.3.0") && !newer("", "0.3.0"));
     }
 }

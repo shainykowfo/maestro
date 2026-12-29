@@ -46,7 +46,7 @@ pub struct Request {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Reply {
-    /// "ok" (получено), "allow", "deny", "always", "pass".
+    /// "ok" (получено), "allow", "deny", "always", "pass", "say" (слова человека при Stop).
     pub decision: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -128,6 +128,17 @@ pub fn input_hash(input: &Value) -> String {
 /// Ждёт ли это событие ответа человека.
 pub fn needs_answer(event: &Value) -> bool {
     event["hook_event_name"] == "PermissionRequest" && event["session_id"].is_string()
+}
+
+/// Claude собрался закончить ответ: сейчас ему можно передать слова человека.
+pub fn is_stop(event: &Value) -> bool {
+    event["hook_event_name"] == "Stop" && event["session_id"].is_string()
+}
+
+/// Слова человека из Maestro: Claude прочитает их и продолжит вместо того, чтобы закончить.
+pub fn stop_output(reply: &Reply) -> Option<String> {
+    let text = reply.message.as_deref().map(str::trim).filter(|m| !m.is_empty())?;
+    (reply.decision == "say").then(|| json!({"decision": "block", "reason": text}).to_string())
 }
 
 pub fn build_request(kind: &str, raw: &Value, at: u64, procs: Vec<Proc>) -> Request {

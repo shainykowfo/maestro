@@ -13,7 +13,7 @@ use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-use windows::Win32::System::Ole::{CF_UNICODETEXT, DROPEFFECT_COPY, DROPEFFECT_LINK};
+use windows::Win32::System::Ole::{CF_HDROP, CF_UNICODETEXT, DROPEFFECT_COPY, DROPEFFECT_LINK};
 use windows::Win32::UI::Shell::{
     BHID_DataObject, IShellItem, SHCreateItemFromParsingName, SHDoDragDrop, SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON,
     SHGFI_LARGEICON,
@@ -102,30 +102,44 @@ pub fn file_icon_data_url(path: &str) -> Option<String> {
 }
 
 pub fn copy_path(path: &str) -> Result<(), String> {
-    let w = wide(path);
-    let bytes = w.len() * 2;
+    let text: Vec<u8> = wide(path).iter().flat_map(|c| c.to_le_bytes()).collect();
+    put(CF_UNICODETEXT.0 as u32, &text)
+}
+
+/// Сами файлы, а не путь: Ctrl+V вставит их в папку, письмо или чат.
+pub fn copy_files(paths: &[String]) -> Result<(), String> {
+    // DROPFILES: где начинается список, точка, признаки; дальше пути через ноль и ещё один ноль
+    let mut data: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|n| n.to_le_bytes()).collect();
+    for p in paths {
+        data.extend(wide(p).iter().flat_map(|c| c.to_le_bytes()));
+    }
+    data.extend([0, 0]);
+    put(CF_HDROP.0 as u32, &data)
+}
+
+fn put(format: u32, data: &[u8]) -> Result<(), String> {
     unsafe {
         if OpenClipboard(None).is_err() {
             return Err("Не удалось открыть буфер обмена".into());
         }
         let _ = EmptyClipboard();
-        let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, bytes) else {
+        let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, data.len()) else {
             let _ = CloseClipboard();
             return Err("Недостаточно памяти для буфера обмена".into());
         };
-        let ptr = GlobalLock(hmem) as *mut u16;
+        let ptr = GlobalLock(hmem) as *mut u8;
         if ptr.is_null() {
             let _ = GlobalFree(Some(hmem));
             let _ = CloseClipboard();
             return Err("Не удалось заблокировать память буфера обмена".into());
         }
-        std::ptr::copy_nonoverlapping(w.as_ptr(), ptr, w.len());
+        std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
         let _ = GlobalUnlock(hmem);
-        let res = SetClipboardData(CF_UNICODETEXT.0 as u32, Some(windows::Win32::Foundation::HANDLE(hmem.0)));
+        let res = SetClipboardData(format, Some(windows::Win32::Foundation::HANDLE(hmem.0)));
         let _ = CloseClipboard();
         if res.is_err() {
             let _ = GlobalFree(Some(hmem));
-            return Err("Не удалось скопировать путь".into());
+            return Err("Не удалось скопировать".into());
         }
     }
     Ok(())
