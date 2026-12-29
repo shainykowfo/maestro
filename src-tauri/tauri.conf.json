@@ -5,7 +5,7 @@
   "identifier": "io.github.shainykowfo.maestro",
   "build": {
     "frontendDist": "dist",
-    "beforeBuildCommand": "node -e \"require('fs').mkdirSync('src-tauri/dist',{recursive:true})\""
+    "beforeBuildCommand": "npm run -s dist"
   },
   "app": {
     "withGlobalTauri": true,

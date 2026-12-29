@@ -4,6 +4,7 @@
   "description": "An island at the top of the screen for your Claude Code chats and your music",
   "private": true,
   "scripts": {
+    "dist": "node scripts/dist.mjs",
     "dev": "tauri dev",
     "build": "tauri build",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml"
