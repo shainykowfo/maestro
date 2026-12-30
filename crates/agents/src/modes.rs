@@ -23,6 +23,8 @@ const MAX_STEPS: usize = 40;
 const MAX_CHANGES: usize = 100;
 /// Папка отчётов внутри папки режимов.
 pub const REPORTS: &str = "Отчёты";
+/// Папка отчётов для новой английской установки.
+pub const REPORTS_EN: &str = "Reports";
 
 #[derive(Debug, Clone)]
 pub struct Mode {
@@ -784,8 +786,14 @@ pub fn execute(
 }
 
 /// Пишет отчёт `Отчёты/ГГГГ-ММ-ДД <режим>.md`, не затирая прежние.
-pub fn save_report(modes_dir: &Path, mode: &Mode, run: &Run, body: &str) -> std::io::Result<PathBuf> {
-    let dir = modes_dir.join(REPORTS);
+pub fn save_report(modes_dir: &Path, mode: &Mode, run: &Run, body: &str, lang: Lang) -> std::io::Result<PathBuf> {
+    let dir = if modes_dir.join(REPORTS).exists() {
+        modes_dir.join(REPORTS)
+    } else if modes_dir.join(REPORTS_EN).exists() || lang == Lang::En {
+        modes_dir.join(REPORTS_EN)
+    } else {
+        modes_dir.join(REPORTS)
+    };
     fs::create_dir_all(&dir)?;
     let safe: String = mode
         .name
@@ -799,31 +807,37 @@ pub fn save_report(modes_dir: &Path, mode: &Mode, run: &Run, body: &str) -> std:
         path = dir.join(format!("{base} {n}.md"));
         n += 1;
     }
+    let result = lang.t("Итог", "Result");
+    let check = lang.t("Проверка", "Check");
+    let left = lang.t("Осталось", "Left");
+    let changed = lang.t("Изменённые файлы", "Changed files");
+    let new_file = lang.t("новый", "new");
+    let suggestions = lang.t("Предложения", "Suggestions");
     let mut text = format!("# {} — {}\n\n", mode.name, desktop::today());
     if let Some(v) = &run.verdict {
-        text.push_str(&format!("**Итог:** {}\n\n", v.title));
+        text.push_str(&format!("**{result}:** {}\n\n", v.title));
         for d in &v.done {
             text.push_str(&format!("- {d}\n"));
         }
         if !v.done.is_empty() {
             text.push('\n');
         }
-        for (name, line) in [("Проверка", &v.check), ("Осталось", &v.left)] {
+        for (name, line) in [(check, &v.check), (left, &v.left)] {
             if !line.is_empty() {
                 text.push_str(&format!("**{name}:** {line}\n\n"));
             }
         }
     }
     if !run.changes.is_empty() {
-        text.push_str("**Изменённые файлы:**\n\n");
+        text.push_str(&format!("**{changed}:**\n\n"));
         for c in &run.changes {
-            text.push_str(&format!("- `{}` (+{} −{}{})\n", c.path.display(), c.added, c.removed, if c.created { ", новый" } else { "" }));
+            text.push_str(&format!("- `{}` (+{} −{}{})\n", c.path.display(), c.added, c.removed, if c.created { format!(", {new_file}") } else { String::new() }));
         }
         text.push('\n');
     }
     text.push_str(&format!("{}\n", cut(body, MAX_REPORT)));
     if !run.cards.is_empty() {
-        text.push_str("\n## Предложения\n\n");
+        text.push_str(&format!("\n## {suggestions}\n\n"));
         for c in &run.cards {
             text.push_str(&format!("- **{}** — {}\n  {}\n", c.title, c.why, c.plan.replace('\n', "\n  ")));
         }
@@ -954,5 +968,42 @@ mod tests {
         assert!(!same("Убрать лишние перерисовки", "Добавить тесты"));
         let found = vec![("Убрать лишнюю перерисовку".into(), String::new(), String::new())];
         assert!(make_cards(found, &["Убрать лишние перерисовки".into()]).is_empty());
+    }
+
+    #[test]
+    fn report_headings_follow_language_and_keep_legacy_folder() {
+        let base = std::env::temp_dir().join(format!("maestro-report-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let mode = parse_mode("review", "---\nname: Review\n---\nCheck.\n").expect("mode");
+        let run = Run {
+            verdict: Some(Verdict {
+                title: "Better".into(),
+                done: vec!["Done".into()],
+                check: "Tests".into(),
+                left: String::new(),
+            }),
+            changes: vec![Change { path: PathBuf::from("a.rs"), created: true, added: 2, removed: 1, ..Default::default() }],
+            cards: vec![Card { id: "1".into(), title: "Next".into(), why: "Why".into(), plan: "How".into(), state: "new".into() }],
+            ..Default::default()
+        };
+        let en_dir = base.join("en");
+        let path = save_report(&en_dir, &mode, &run, "Body", Lang::En).unwrap();
+        assert!(path.starts_with(en_dir.join(REPORTS_EN)), "{}", path.display());
+        let en = fs::read_to_string(&path).unwrap();
+        assert!(!en.chars().any(|c| ('а'..='я').contains(&c.to_lowercase().next().unwrap_or(' ')) || matches!(c, 'ё' | 'Ё' | 'А'..='Я')), "{en}");
+        assert!(en.contains("**Result:** Better") && en.contains("**Check:** Tests") && en.contains("**Changed files:**"));
+        assert!(en.contains(", new") && en.contains("## Suggestions") && !en.contains("**Left:**"));
+        let ru_dir = base.join("ru");
+        let path = save_report(&ru_dir, &mode, &run, "Тело", Lang::Ru).unwrap();
+        assert!(path.starts_with(ru_dir.join(REPORTS)), "{}", path.display());
+        let ru = fs::read_to_string(&path).unwrap();
+        assert!(ru.contains("**Итог:** Better") && ru.contains("**Проверка:** Tests") && ru.contains("**Изменённые файлы:**"));
+        assert!(ru.contains(", новый") && ru.contains("## Предложения"));
+        // Старая папка «Отчёты» не переименовывается, даже если язык английский.
+        let legacy = base.join("legacy");
+        fs::create_dir_all(legacy.join(REPORTS)).unwrap();
+        let path = save_report(&legacy, &mode, &run, "Body", Lang::En).unwrap();
+        assert!(path.starts_with(legacy.join(REPORTS)), "{}", path.display());
+        let _ = fs::remove_dir_all(&base);
     }
 }

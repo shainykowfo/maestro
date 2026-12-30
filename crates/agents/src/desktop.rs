@@ -64,6 +64,16 @@ pub fn focus(procs: &[Proc], project: &str) -> bool {
     pick(procs, project, &list).is_some_and(raise)
 }
 
+/// Окно этого сеанса уже на переднем плане.
+pub fn in_front(procs: &[Proc], project: &str) -> bool {
+    let list = windows(procs);
+    is_front(front_window(), pick(procs, project, &list))
+}
+
+fn is_front(front: isize, picked: Option<&Window>) -> bool {
+    front != 0 && picked.is_some_and(|w| w.handle == front)
+}
+
 #[cfg(windows)]
 use win::raise;
 #[cfg(unix)]
@@ -496,5 +506,16 @@ mod tests {
         assert!(pick(&chain, "Voxly", &[w(9, "Voxly")]).is_none());
         let close = [w(2, "a.rs - myapp - Code"), w(2, "b.rs - other - Code")];
         assert!(pick(&chain, "app", &close).is_none());
+    }
+
+    #[test]
+    fn front_window_must_be_the_picked_session_window() {
+        let chain = [Proc { pid: 1, name: "claude.exe".into() }, Proc { pid: 2, name: "Code.exe".into() }];
+        let list = [w(2, "a - Code")];
+        let picked = pick(&chain, "Voxly", &list);
+        assert!(is_front(picked.unwrap().handle, picked));
+        assert!(!is_front(0, picked));
+        assert!(!is_front(99, picked));
+        assert!(!is_front(2, None));
     }
 }

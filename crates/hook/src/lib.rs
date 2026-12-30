@@ -240,7 +240,7 @@ pub fn permission_output(raw: &Value, reply: &Reply) -> Option<String> {
         "deny" => {
             decision.insert("behavior".into(), json!("deny"));
             let why = reply.message.as_deref().map(str::trim).filter(|m| !m.is_empty());
-            decision.insert("message".into(), json!(why.unwrap_or("Пользователь запретил это в Maestro.")));
+            decision.insert("message".into(), json!(why.unwrap_or("The user denied this in Maestro.")));
         }
         _ => return None,
     }

@@ -33,6 +33,8 @@ pub struct Settings {
     pub claude_connected: bool,
     /// Открывать чат режима в приложении Claude, когда тот закончил.
     pub open_chat: bool,
+    /// Не раскрывать остров с просьбой, если окно чата уже на переднем плане.
+    pub hide_in_front: bool,
     /// Разделы «Режимы» и «Задания» в острове.
     pub modes: bool,
     /// Куда пишется быстрая заметка; пусто — `Documents/Maestro notes.md`.
@@ -68,6 +70,7 @@ impl Default for Settings {
             reduced_motion: "system".into(),
             claude_connected: false,
             open_chat: true,
+            hide_in_front: true,
             modes: true,
             notes_file: String::new(),
             theme: None,
@@ -133,17 +136,21 @@ impl Settings {
 
     /// Update a single setting by contract camelCase key. Returns `Ok(())` or human-readable error.
     pub fn set_key(&mut self, key: &str, value: Value) -> Result<(), String> {
+        self.set_key_lang(key, value, "ru")
+    }
+
+    pub fn set_key_lang(&mut self, key: &str, value: Value, lang: &str) -> Result<(), String> {
         let mut obj = serde_json::to_value(&*self).map_err(|e| e.to_string())?;
         let map = obj.as_object_mut().ok_or("internal settings error")?;
         if !map.contains_key(key) {
-            return Err(format!("Неизвестная настройка: {key}"));
+            return Err(format!("{}: {key}", crate::tr(lang, "Неизвестная настройка", "Unknown setting")));
         }
         if key == "version" {
-            return Err("Версию настроек менять нельзя".into());
+            return Err(crate::tr(lang, "Версию настроек менять нельзя", "The settings version cannot be changed").into());
         }
         map.insert(key.to_string(), value);
         let mut next: Settings = serde_json::from_value(obj)
-            .map_err(|e| format!("Некорректное значение для {key}: {e}"))?;
+            .map_err(|e| format!("{} {key}: {e}", crate::tr(lang, "Некорректное значение для", "Invalid value for")))?;
         next.version = SETTINGS_VERSION;
         next.sanitize();
         *self = next;
@@ -280,5 +287,16 @@ mod tests {
         let mut s = Settings::default();
         assert!(s.set_key("doesNotExist", Value::Bool(true)).is_err());
         assert!(s.set_key("music", Value::String("yes".into())).is_err());
+    }
+
+    #[test]
+    fn hide_in_front_defaults_on_and_can_be_toggled() {
+        let d = tmp_dir("front");
+        fs::write(d.join(SETTINGS_FILE), r#"{"language":"en","version":3}"#).unwrap();
+        let mut s = Settings::load_from(&d);
+        assert!(s.hide_in_front);
+        s.set_key("hideInFront", Value::Bool(false)).unwrap();
+        assert!(!s.hide_in_front);
+        let _ = fs::remove_dir_all(&d);
     }
 }

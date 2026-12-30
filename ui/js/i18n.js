@@ -84,6 +84,9 @@
 			hourAgo: "{n} ч",
 			justNow: "только что",
 			sTitle: "Настройки Maestro",
+			sSections: "Разделы настроек",
+			langRu: "Русский",
+			langEn: "English",
 			sGeneral: "Общее",
 			sIsland: "Остров",
 			sMusic: "Музыка",
@@ -111,6 +114,8 @@
 			sSounds: "Тихие звуки отклика",
 			sMusicToggle: "Показывать музыку",
 			sAgentsToggle: "Показывать агентов",
+			sHideInFront: "Не показывать просьбу, если окно чата уже на переднем плане",
+			sHideInFrontSub: "Claude Code сам спросит в своём окне",
 			sClaudeStatus: "Подключение к Claude Code",
 			sClaudeConnected: "Подключено",
 			sClaudeDisconnected: "Не подключено",
@@ -391,6 +396,9 @@
 			hourAgo: "{n}h",
 			justNow: "now",
 			sTitle: "Maestro Settings",
+			sSections: "Settings sections",
+			langRu: "Russian",
+			langEn: "English",
 			sGeneral: "General",
 			sIsland: "Island",
 			sMusic: "Music",
@@ -418,6 +426,8 @@
 			sSounds: "Subtle feedback sounds",
 			sMusicToggle: "Show music",
 			sAgentsToggle: "Show agents",
+			sHideInFront: "Do not show a request when the chat window is already in front",
+			sHideInFrontSub: "Claude Code asks in its own window instead",
 			sClaudeStatus: "Claude Code connection",
 			sClaudeConnected: "Connected",
 			sClaudeDisconnected: "Not connected",
@@ -581,7 +591,7 @@
 		if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + u[1];
 		return (bytes / (1024 * 1024)).toFixed(1) + u[2];
 	}
-	var api = { t: t, getLang: getLang, fmtTime: fmtTime, fmtAgo: fmtAgo, fmtDay: fmtDay, fmtLeft: fmtLeft, fmtSpan: fmtSpan, form: form, humanPermission: humanPermission, fmtSize: fmtSize };
+	var api = { t: t, getLang: getLang, dict: DICT, fmtTime: fmtTime, fmtAgo: fmtAgo, fmtDay: fmtDay, fmtLeft: fmtLeft, fmtSpan: fmtSpan, form: form, humanPermission: humanPermission, fmtSize: fmtSize };
 	if (typeof module !== "undefined" && module.exports) module.exports = api;
 	root.MaestroI18n = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- English mode is fully English now: mode reports, the tray, settings, shelf, media and error messages.
+- The tray menu changes its language at once.
+
 ## 0.3.0
 
 - New: the studio in a window of its own, with a card for each chat, the plan, and your day in numbers.

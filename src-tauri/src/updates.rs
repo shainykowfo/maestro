@@ -51,7 +51,7 @@ fn emit_update(app: &AppHandle, state: &'static str, version: Option<String>, pr
 const PAGE: &str = "https://github.com/shainykowfo/maestro/releases/latest";
 
 /// Номер последнего выпуска. О человеке и компьютере в запросе ничего нет.
-async fn latest() -> Result<String, String> {
+async fn latest(lang: &str) -> Result<String, String> {
     // без выбранного шифрования сборщик запроса роняет программу
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -60,7 +60,7 @@ async fn latest() -> Result<String, String> {
     let ask = client.get("https://api.github.com/repos/shainykowfo/maestro/releases/latest").header("User-Agent", "maestro");
     let text = ask.send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
     let tag = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()));
-    tag.ok_or_else(|| "GitHub не назвал версию".into())
+    tag.ok_or_else(|| crate::tr(lang, "GitHub не назвал версию", "GitHub did not report a version").into())
 }
 
 fn newer(a: &str, b: &str) -> bool {
@@ -77,10 +77,11 @@ pub async fn check(app: AppHandle) -> Value {
         .and_then(|v| v.get("pubkey"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
+    let lang = app.state::<crate::Core>().settings.lock().unwrap().language.clone();
     if pubkey.trim().is_empty() {
         emit_update(&app, "checking", None, None);
         let now = app.package_info().version.to_string();
-        return match latest().await {
+        return match latest(&lang).await {
             Ok(v) if newer(&v, &now) => {
                 emit_update(&app, "available", Some(v.clone()), None);
                 json!({ "ok": true, "state": "available", "version": v })
@@ -171,7 +172,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn github_names_a_version() {
-        let v = latest().await.unwrap();
+        let v = latest("ru").await.unwrap();
         assert!(newer(&v, "0.0.1"), "{v}");
     }
 

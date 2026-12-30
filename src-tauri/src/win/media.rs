@@ -403,7 +403,7 @@ mod tests {
     }
 }
 
-pub fn handle_command(name: &str, args: &Value) -> Value {
+pub fn handle_command(name: &str, args: &Value, lang: &str) -> Value {
     let id = args.get("id").and_then(|v| v.as_str()).map(|s| s.to_string());
     if name == "media.select" {
         if let Some(id) = id {
@@ -411,11 +411,11 @@ pub fn handle_command(name: &str, args: &Value) -> Value {
             poke();
             return json!({ "ok": true });
         }
-        return json!({ "ok": false, "error": "Не указан плеер" });
+        return json!({ "ok": false, "error": crate::tr(lang, "Не указан плеер", "No player given") });
     }
     if name == "media.volume" {
         let Some(vol) = args.get("volume").and_then(|v| v.as_f64()) else {
-            return json!({ "ok": false, "error": "Не указана громкость" });
+            return json!({ "ok": false, "error": crate::tr(lang, "Не указана громкость", "No volume given") });
         };
         let target_id = id.or_else(|| {
             inner().lock().unwrap().last_snapshot
@@ -424,9 +424,9 @@ pub fn handle_command(name: &str, args: &Value) -> Value {
                 .map(|s| s.to_string())
         });
         let Some(tid) = target_id else {
-            return json!({ "ok": false, "error": "Нет активного плеера" });
+            return json!({ "ok": false, "error": crate::tr(lang, "Нет активного плеера", "No active player") });
         };
-        return match set_app_volume(&tid, vol.clamp(0.0, 1.0) as f32) {
+        return match set_app_volume(&tid, vol.clamp(0.0, 1.0) as f32, lang) {
             Ok(()) => {
                 poke();
                 json!({ "ok": true })
@@ -436,7 +436,7 @@ pub fn handle_command(name: &str, args: &Value) -> Value {
     }
 
     let Some(session) = find_session(id.as_deref()) else {
-        return json!({ "ok": false, "error": "Плеер не найден" });
+        return json!({ "ok": false, "error": crate::tr(lang, "Плеер не найден", "Player not found") });
     };
 
     let res = match name {
@@ -445,12 +445,12 @@ pub fn handle_command(name: &str, args: &Value) -> Value {
         "media.prev" => session.TrySkipPreviousAsync().and_then(|op| op.join()),
         "media.seek" => {
             let Some(pos_ms) = args.get("position").and_then(|v| v.as_u64()) else {
-                return json!({ "ok": false, "error": "Не указана позиция перемотки" });
+                return json!({ "ok": false, "error": crate::tr(lang, "Не указана позиция перемотки", "No seek position given") });
             };
             let ticks = (pos_ms as i64).saturating_mul(10_000);
             session.TryChangePlaybackPositionAsync(ticks).and_then(|op| op.join())
         }
-        _ => return json!({ "ok": false, "error": format!("Неизвестная команда: {name}") }),
+        _ => return json!({ "ok": false, "error": format!("{}: {name}", crate::tr(lang, "Неизвестная команда", "Unknown command")) }),
     };
 
     match res {
@@ -623,7 +623,7 @@ fn match_app_volume(aumid: &str, sessions: &[AppAudioSession]) -> (Option<f32>, 
     (None, None)
 }
 
-fn set_app_volume(aumid: &str, level: f32) -> Result<(), String> {
+fn set_app_volume(aumid: &str, level: f32, lang: &str) -> Result<(), String> {
     let low = aumid.to_ascii_lowercase();
     let stem = low
         .rsplit('\\')
@@ -667,7 +667,7 @@ fn set_app_volume(aumid: &str, level: f32) -> Result<(), String> {
         if matched {
             Ok(())
         } else {
-            Err("Аудиопоток этой программы не найден".into())
+            Err(crate::tr(lang, "Аудиопоток этой программы не найден", "Audio stream of this program was not found").into())
         }
     }
 }

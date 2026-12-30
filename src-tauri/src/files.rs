@@ -81,8 +81,8 @@ pub fn to_small(path: &Path, lang: &str) -> Result<PathBuf, String> {
 }
 
 /// Картинки по порядку, каждая на своей странице шириной с лист A4.
-pub fn to_pdf(paths: &[PathBuf]) -> Result<PathBuf, String> {
-    let first = paths.first().ok_or("Нет картинок")?;
+pub fn to_pdf(paths: &[PathBuf], lang: &str) -> Result<PathBuf, String> {
+    let first = paths.first().ok_or_else(|| if lang == "en" { "No pictures".to_string() } else { "Нет картинок".to_string() })?;
     let mut pages = Vec::new();
     for p in paths {
         let img = shrink(picture(p)?, 2400);
@@ -126,8 +126,8 @@ fn pdf(pages: &[(u32, u32, Vec<u8>)]) -> Vec<u8> {
 }
 
 /// Всё в один архив, папки — целиком. Одинаковые имена получают номер.
-pub fn to_zip(paths: &[PathBuf]) -> Result<PathBuf, String> {
-    let first = paths.first().ok_or("Полка пуста")?;
+pub fn to_zip(paths: &[PathBuf], lang: &str) -> Result<PathBuf, String> {
+    let first = paths.first().ok_or_else(|| if lang == "en" { "Shelf is empty".to_string() } else { "Полка пуста".to_string() })?;
     let (dir, stem) = place(first);
     let to = free(&dir, &stem, "zip");
     let done = pack(&to, paths);
@@ -217,7 +217,7 @@ mod tests {
                 p
             })
             .collect();
-        let out = fs::read(to_pdf(&paths).unwrap()).unwrap();
+        let out = fs::read(to_pdf(&paths, "ru").unwrap()).unwrap();
         let text = String::from_utf8_lossy(&out);
         assert!(text.contains("/Count 2") && text.trim_end().ends_with("%%EOF"));
         let start: usize = text.rsplit("startxref\n").next().unwrap().lines().next().unwrap().parse().unwrap();
@@ -237,7 +237,7 @@ mod tests {
         fs::create_dir_all(&sub).unwrap();
         fs::write(d.join("заметка.txt"), "один").unwrap();
         fs::write(sub.join("заметка.txt"), "два").unwrap();
-        let zip = to_zip(&[d.join("заметка.txt"), sub.join("заметка.txt"), sub.clone()]).unwrap();
+        let zip = to_zip(&[d.join("заметка.txt"), sub.join("заметка.txt"), sub.clone()], "ru").unwrap();
         assert!(zip.ends_with("заметка.zip"));
         let mut z = zip::ZipArchive::new(fs::File::open(&zip).unwrap()).unwrap();
         let mut names: Vec<String> = z.file_names().map(|n| n.unwrap().into_owned()).collect();

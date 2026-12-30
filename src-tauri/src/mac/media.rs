@@ -103,7 +103,7 @@ end if"#
     }
 }
 
-pub fn handle_command(name: &str, args: &Value) -> Value {
+pub fn handle_command(name: &str, args: &Value, lang: &str) -> Value {
     let app = args
         .get("id")
         .and_then(|v| v.as_str())
@@ -125,7 +125,7 @@ pub fn handle_command(name: &str, args: &Value) -> Value {
             refresh_and_emit();
             return json!({ "ok": true });
         }
-        _ => return json!({ "ok": false, "error": format!("Неизвестная команда: {name}") }),
+        _ => return json!({ "ok": false, "error": format!("{}: {name}", crate::tr(lang, "Неизвестная команда", "Unknown command")) }),
     };
     let _ = osascript(&script);
     refresh_and_emit();

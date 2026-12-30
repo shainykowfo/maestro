@@ -1,5 +1,6 @@
 //! Правка настроек без переписывания файла: находим место и вставляем туда
 //! текст. Комментарии, порядок и отступы остаются как были.
+use crate::text::Lang;
 
 use serde_json::Value;
 
@@ -54,8 +55,14 @@ pub fn blank_comments(src: &str) -> String {
 }
 
 /// Разбор всего документа; `Err` — фраза serde о том, где сломано.
-pub fn parse(clean: &str) -> Result<Value, String> {
-    serde_json::from_str(clean).map_err(|e| format!("строка {}, столбец {}", e.line(), e.column()))
+pub fn parse(clean: &str, lang: Lang) -> Result<Value, String> {
+    serde_json::from_str(clean).map_err(|e| {
+        let (line, col) = (e.line(), e.column());
+        match lang {
+            Lang::Ru => format!("строка {line}, столбец {col}"),
+            Lang::En => format!("line {line}, column {col}"),
+        }
+    })
 }
 
 fn skip_ws(b: &[u8], mut i: usize) -> usize {
@@ -287,10 +294,10 @@ mod tests {
         let src = "{\r\n    \"a\": 1 // раз\r\n}\r\n";
         let out = add(src, "b", json!([2]));
         assert_eq!(out, "{\r\n    \"a\": 1, // раз\r\n    \"b\": [\r\n        2\r\n    ]\r\n}\r\n");
-        assert!(parse(&blank_comments(&out)).is_ok());
+        assert!(parse(&blank_comments(&out), Lang::Ru).is_ok());
         let clean = blank_comments(&out);
         let back = remove(&out, &clean, root(&clean), 1);
-        assert_eq!(parse(&blank_comments(&back)), Ok(json!({"a": 1})));
+        assert_eq!(parse(&blank_comments(&back), Lang::Ru), Ok(json!({"a": 1})));
     }
 
     #[test]

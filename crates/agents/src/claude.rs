@@ -135,13 +135,13 @@ fn any_ours(v: &Value) -> bool {
 
 /// Есть ли в файле наши записи. Нечитаемый файл — не наш.
 fn has_ours(bytes: &[u8], lang: Lang) -> bool {
-    open_text(bytes, lang).is_ok_and(|(_, _, clean)| jsonc::parse(&clean).is_ok_and(|v| any_ours(&v)))
+    open_text(bytes, lang).is_ok_and(|(_, _, clean)| jsonc::parse(&clean, lang).is_ok_and(|v| any_ours(&v)))
 }
 
 /// Разделы, которые были в файле до нас: пустыми их не убираем.
 fn keys_before(original: &[u8], lang: Lang) -> Vec<String> {
     let Ok((_, _, clean)) = open_text(original, lang) else { return Vec::new() };
-    let Ok(v) = jsonc::parse(&clean) else { return Vec::new() };
+    let Ok(v) = jsonc::parse(&clean, lang) else { return Vec::new() };
     let Some(hooks) = v["hooks"].as_object() else { return Vec::new() };
     std::iter::once("hooks".to_string()).chain(hooks.keys().cloned()).collect()
 }
@@ -166,7 +166,7 @@ fn open_text(bytes: &[u8], lang: Lang) -> Result<(bool, String, String), String>
     };
     let text = if text.trim().is_empty() { "{}".to_string() } else { text.to_string() };
     let clean = jsonc::blank_comments(&text);
-    let value = jsonc::parse(&clean).map_err(|at| {
+    let value = jsonc::parse(&clean, lang).map_err(|at| {
         broken(lang, &format!("{} {at}.", lang.t("в нём ошибка JSON,", "it has a JSON error,")))
     })?;
     if !value.is_object() {
@@ -361,10 +361,10 @@ pub fn plan(t: &Target, lang: Lang) -> Result<Plan, String> {
         s.trim_start_matches(BOM).trim().is_empty()
     });
     let (bom, text, clean) = open_text(original.as_deref().unwrap_or(b""), lang)?;
-    let had = jsonc::parse(&clean).is_ok_and(|v| any_ours(&v));
-    if had && jsonc::parse(&clean).is_ok_and(|v| up_to_date(&v, t)) {
+    let had = jsonc::parse(&clean, lang).is_ok_and(|v| any_ours(&v));
+    if had && jsonc::parse(&clean, lang).is_ok_and(|v| up_to_date(&v, t)) {
         let result = original.clone().unwrap_or_default();
-        let status_line = jsonc::parse(&clean).is_ok_and(|v| ours(&v["statusLine"]));
+        let status_line = jsonc::parse(&clean, lang).is_ok_and(|v| ours(&v["statusLine"]));
         return Ok(Plan { original, result, preview: String::new(), status_line, connected: true });
     }
     // Если наши блоки уже есть, сначала убираем их: повторное подключение не удваивает.
@@ -382,7 +382,7 @@ pub fn plan(t: &Target, lang: Lang) -> Result<Plan, String> {
         add(base, t, lang)?
     };
     // Последняя проверка: то, что пишем, должно читаться.
-    jsonc::parse(&jsonc::blank_comments(&new)).map_err(|at| broken(lang, &at))?;
+    jsonc::parse(&jsonc::blank_comments(&new), lang).map_err(|at| broken(lang, &at))?;
     let preview = added_lines(if empty { "" } else { &text }, &new);
     let mut result = Vec::new();
     if bom {
@@ -464,10 +464,10 @@ pub fn disconnect(t: &Target, lang: Lang) -> Result<(), String> {
         }
         _ => {
             let (bom, text, clean) = open_text(&now, lang)?;
-            if jsonc::parse(&clean).is_ok_and(|v| any_ours(&v)) {
+            if jsonc::parse(&clean, lang).is_ok_and(|v| any_ours(&v)) {
                 let before = manifest.as_ref().map(|m| keys_before(&m.original, lang)).unwrap_or_default();
                 let out = strip(text, &before);
-                jsonc::parse(&jsonc::blank_comments(&out)).map_err(|at| broken(lang, &at))?;
+                jsonc::parse(&jsonc::blank_comments(&out), lang).map_err(|at| broken(lang, &at))?;
                 let mut bytes = if bom { BOM.as_bytes().to_vec() } else { Vec::new() };
                 bytes.extend_from_slice(out.as_bytes());
                 write_atomic(&t.settings, &bytes).map_err(fail)?;

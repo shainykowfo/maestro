@@ -101,37 +101,37 @@ pub fn file_icon_data_url(path: &str) -> Option<String> {
     }
 }
 
-pub fn copy_path(path: &str) -> Result<(), String> {
+pub fn copy_path(path: &str, lang: &str) -> Result<(), String> {
     let text: Vec<u8> = wide(path).iter().flat_map(|c| c.to_le_bytes()).collect();
-    put(CF_UNICODETEXT.0 as u32, &text)
+    put(CF_UNICODETEXT.0 as u32, &text, lang)
 }
 
 /// Сами файлы, а не путь: Ctrl+V вставит их в папку, письмо или чат.
-pub fn copy_files(paths: &[String]) -> Result<(), String> {
+pub fn copy_files(paths: &[String], lang: &str) -> Result<(), String> {
     // DROPFILES: где начинается список, точка, признаки; дальше пути через ноль и ещё один ноль
     let mut data: Vec<u8> = [20u32, 0, 0, 0, 1].iter().flat_map(|n| n.to_le_bytes()).collect();
     for p in paths {
         data.extend(wide(p).iter().flat_map(|c| c.to_le_bytes()));
     }
     data.extend([0, 0]);
-    put(CF_HDROP.0 as u32, &data)
+    put(CF_HDROP.0 as u32, &data, lang)
 }
 
-fn put(format: u32, data: &[u8]) -> Result<(), String> {
+fn put(format: u32, data: &[u8], lang: &str) -> Result<(), String> {
     unsafe {
         if OpenClipboard(None).is_err() {
-            return Err("Не удалось открыть буфер обмена".into());
+            return Err(crate::tr(lang, "Не удалось открыть буфер обмена", "Could not open the clipboard").into());
         }
         let _ = EmptyClipboard();
         let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, data.len()) else {
             let _ = CloseClipboard();
-            return Err("Недостаточно памяти для буфера обмена".into());
+            return Err(crate::tr(lang, "Недостаточно памяти для буфера обмена", "Not enough memory for the clipboard").into());
         };
         let ptr = GlobalLock(hmem) as *mut u8;
         if ptr.is_null() {
             let _ = GlobalFree(Some(hmem));
             let _ = CloseClipboard();
-            return Err("Не удалось заблокировать память буфера обмена".into());
+            return Err(crate::tr(lang, "Не удалось заблокировать память буфера обмена", "Could not lock clipboard memory").into());
         }
         std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
         let _ = GlobalUnlock(hmem);
@@ -139,19 +139,19 @@ fn put(format: u32, data: &[u8]) -> Result<(), String> {
         let _ = CloseClipboard();
         if res.is_err() {
             let _ = GlobalFree(Some(hmem));
-            return Err("Не удалось скопировать".into());
+            return Err(crate::tr(lang, "Не удалось скопировать", "Could not copy").into());
         }
     }
     Ok(())
 }
 
 /// Перетаскивание файла наружу. Вызывать в главном потоке, пока кнопка мыши зажата.
-pub fn drag_out(path: &str) -> Result<(), String> {
+pub fn drag_out(path: &str, lang: &str) -> Result<(), String> {
     let wpath = wide(path);
     let run = || unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wpath.as_ptr()), None)?;
         let data: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
         SHDoDragDrop(None, &data, None, DROPEFFECT_COPY | DROPEFFECT_LINK).map(|_| ())
     };
-    run().map_err(|_: windows::core::Error| "Не удалось перетащить файл".into())
+    run().map_err(|_: windows::core::Error| crate::tr(lang, "Не удалось перетащить файл", "Could not drag the file").into())
 }

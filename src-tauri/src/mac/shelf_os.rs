@@ -5,11 +5,11 @@ pub fn file_icon_data_url(_path: &str) -> Option<String> {
     None
 }
 
-pub fn copy_files(paths: &[String]) -> Result<(), String> {
-    copy_path(&paths.join("\n"))
+pub fn copy_files(paths: &[String], lang: &str) -> Result<(), String> {
+    copy_path(&paths.join("\n"), lang)
 }
 
-pub fn copy_path(path: &str) -> Result<(), String> {
+pub fn copy_path(path: &str, _lang: &str) -> Result<(), String> {
     let mut child = Command::new("/usr/bin/pbcopy")
         .stdin(std::process::Stdio::piped())
         .spawn()
@@ -22,6 +22,6 @@ pub fn copy_path(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn drag_out(_path: &str) -> Result<(), String> {
-    Err("Drag-out на macOS ещё не реализован".into())
+pub fn drag_out(_path: &str, _lang: &str) -> Result<(), String> {
+    Err("Drag-out is not implemented on macOS yet".into())
 }

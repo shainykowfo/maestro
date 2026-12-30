@@ -4,10 +4,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// Приписывает строку к файлу заметок под заголовком сегодняшнего дня. `day` — `2026-12-29`, `time` — `14:05`.
-pub fn append_note(file: &Path, text: &str, day: &str, time: &str) -> Result<(), String> {
+pub fn append_note(file: &Path, text: &str, day: &str, time: &str, lang: &str) -> Result<(), String> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.is_empty() {
-        return Err("Пустая заметка".into());
+        return Err(crate::tr(lang, "Пустая заметка", "Empty note").into());
     }
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -177,9 +177,9 @@ pub fn load() -> Value {
     json!({ "ok": true, "cpu": cpu, "mem": mem })
 }
 
-pub fn add_note(setting: &str, text: &str) -> Value {
+pub fn add_note(setting: &str, text: &str, lang: &str) -> Value {
     let (day, time) = os::now();
-    match append_note(&notes_file(setting), text, &day, &time) {
+    match append_note(&notes_file(setting), text, &day, &time, lang) {
         Ok(()) => json!({ "ok": true }),
         Err(e) => json!({ "ok": false, "error": e }),
     }
@@ -193,10 +193,10 @@ mod tests {
     fn notes_of_one_day_share_a_heading_and_keep_the_old_text() {
         let file = std::env::temp_dir().join(format!("maestro_note_{}.md", std::process::id()));
         std::fs::write(&file, "# Notes").unwrap();
-        append_note(&file, "first\n line", "2026-12-29", "10:00").unwrap();
-        append_note(&file, "second", "2026-12-29", "10:05").unwrap();
-        append_note(&file, "third", "2026-12-30", "09:00").unwrap();
-        assert!(append_note(&file, "  ", "2026-12-30", "09:01").is_err());
+        append_note(&file, "first\n line", "2026-12-29", "10:00", "ru").unwrap();
+        append_note(&file, "second", "2026-12-29", "10:05", "ru").unwrap();
+        append_note(&file, "third", "2026-12-30", "09:00", "ru").unwrap();
+        assert!(append_note(&file, "  ", "2026-12-30", "09:01", "ru").is_err());
         let text = std::fs::read_to_string(&file).unwrap();
         assert_eq!(text, "# Notes\n\n## 2026-12-29\n- 10:00 first line\n- 10:05 second\n\n## 2026-12-30\n- 09:00 third\n");
         let _ = std::fs::remove_file(&file);

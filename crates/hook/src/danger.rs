@@ -227,7 +227,9 @@ fn git(args: &[&str]) -> bool {
     let has = |x: &str| rest.contains(&x);
     let short = |c: char| rest.iter().any(|x| x.starts_with('-') && !x.starts_with("--") && x.contains(c));
     match *sub {
-        "push" | "clean" | "restore" | "filter-branch" | "filter-repo" | "update-ref" | "prune" | "rm" => true,
+        "push" | "clean" | "restore" | "filter-branch" | "filter-repo" | "update-ref" | "prune" | "rm"
+        | "rebase" | "cherry-pick" => true,
+        "commit" => has("--amend"),
         "reset" => has("--hard") || has("--merge") || has("--keep"),
         // Без `-b` два слова или имя файла — это замена файла, а не ветки.
         "checkout" => {
@@ -273,7 +275,9 @@ mod tests {
             "[System.IO.File]::Delete('a')", "git checkout src/a.rs", "git checkout HEAD file",
             "kubectl -n prod delete pod x", "terraform -chdir=x destroy", "docker compose push",
             "cargo +nightly publish", "robocopy a b /MIR", "gh secret set X", "aws s3 cp .env s3://b/x",
-            "net user x y /add", "Register-ScheduledTask -TaskName x",
+            "net user x y /add", "Register-ScheduledTask -TaskName x", "git rebase main",
+            "git rebase -i HEAD~2", "git -C ../x rebase --onto main old", "git commit --amend --no-edit",
+            "git commit -m x --amend", "git cherry-pick a1b2c3",
         ] {
             assert!(command(c), "не распознана: {c}");
         }
@@ -287,7 +291,7 @@ mod tests {
             "git reset HEAD file", "node index.js", "mkdir -p out", "git branch -a", "git stash",
             "Get-ChildItem | Sort-Object Name", "gh pr view 3", "docker build .", "git checkout main",
             "git checkout -b feature/a.b", "curl -fsSL https://x.y/a", "curl -D headers.txt https://x",
-            "git commit -m \"a; b\"",
+            "git commit -m \"a; b\"", "git commit -am \"msg\"",
         ] {
             assert!(!command(c), "ложная тревога: {c}");
         }

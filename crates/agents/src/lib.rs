@@ -43,6 +43,8 @@ pub struct Config {
     pub claude_bin: Option<PathBuf>,
     /// Открывать чат режима в приложении Claude, когда тот закончил.
     pub open_chat: bool,
+    /// Не раскрывать остров с просьбой, если окно этого чата уже на переднем плане.
+    pub hide_in_front: bool,
     /// Имя канала; по умолчанию своё для пользователя.
     pub pipe: Option<String>,
 }
@@ -69,6 +71,7 @@ struct Inner {
     /// Язык и папки можно сменить на ходу.
     english: AtomicBool,
     open_chat: AtomicBool,
+    hide_in_front: AtomicBool,
     dirs: Mutex<[PathBuf; 2]>,
     data: Mutex<Data>,
     out: Sender<Out>,
@@ -280,7 +283,10 @@ impl Inner {
             }
             let mut ask = None;
             if req.wait {
-                ask = data.sessions.ask(&req, tx, self.lang(), now);
+                let hide = self.hide_in_front.load(Ordering::SeqCst);
+                ask = data.sessions.ask(&req, tx, self.lang(), now, |s| {
+                    hide && desktop::in_front(&s.procs, &s.project)
+                });
                 ch.asks |= ask.is_some();
             }
             self.emit_changes(&data, &ch);
@@ -653,7 +659,7 @@ impl Inner {
                 run.cards = cards;
                 self.seal_undo(&run.id);
                 if !body.is_empty() || run.verdict.is_some() || !run.changes.is_empty() {
-                    match modes::save_report(&self.dirs()[0], mode, run, &body) {
+                    match modes::save_report(&self.dirs()[0], mode, run, &body, self.lang()) {
                         Ok(path) => run.report = path.to_string_lossy().into_owned(),
                         Err(e) => run.error = e.to_string(),
                     }
@@ -876,6 +882,7 @@ impl Hub {
             }),
             english: AtomicBool::new(config.language == "en"),
             open_chat: AtomicBool::new(config.open_chat),
+            hide_in_front: AtomicBool::new(config.hide_in_front),
             dirs: Mutex::new([config.modes_dir.clone(), config.board_dir.clone()]),
             cfg: config,
             out,
@@ -950,9 +957,17 @@ impl Hub {
     }
 
     /// Новый язык и папки: перечитает их сразу, не теряя сеансов и ждущих вопросов.
-    pub fn reconfigure(&self, modes_dir: PathBuf, board_dir: PathBuf, language: &str, open_chat: bool) {
+    pub fn reconfigure(
+        &self,
+        modes_dir: PathBuf,
+        board_dir: PathBuf,
+        language: &str,
+        open_chat: bool,
+        hide_in_front: bool,
+    ) {
         let inner = &self.inner;
         inner.open_chat.store(open_chat, Ordering::SeqCst);
+        inner.hide_in_front.store(hide_in_front, Ordering::SeqCst);
         inner.english.store(language == "en", Ordering::SeqCst);
         *inner.dirs.lock().unwrap_or_else(|e| e.into_inner()) = [modes_dir, board_dir];
         inner.rescan();

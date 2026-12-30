@@ -171,7 +171,7 @@ mod win {
             owner
         };
         if owner.is_none() || owner != user_sid() {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "чужой канал"));
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "channel belongs to another user"));
         }
         Ok(Conn(file))
     }
@@ -335,7 +335,7 @@ mod unix {
     pub fn connect(name: &str) -> io::Result<Conn> {
         let p = path(name);
         if !p.parent().is_some_and(own_private) {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "чужой канал"));
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "channel belongs to another user"));
         }
         Ok(Conn(UnixStream::connect(p)?))
     }
@@ -352,10 +352,10 @@ mod unix {
             let dir = p.parent().map(PathBuf::from).unwrap_or_default();
             let _ = std::fs::DirBuilder::new().mode(0o700).create(&dir);
             if !own_private(&dir) {
-                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "папка канала чужая"));
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "channel folder belongs to another user"));
             }
             if UnixStream::connect(&p).is_ok() {
-                return Err(io::Error::new(io::ErrorKind::AddrInUse, "канал занят"));
+                return Err(io::Error::new(io::ErrorKind::AddrInUse, "channel is busy"));
             }
             let _ = std::fs::remove_file(&p);
             Ok(Listener { inner: UnixListener::bind(p)?, closed: AtomicBool::new(false), name: name.into() })

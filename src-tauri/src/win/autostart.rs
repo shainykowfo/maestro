@@ -11,7 +11,7 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-pub fn set_autostart(on: bool) -> Result<(), String> {
+pub fn set_autostart(on: bool, lang: &str) -> Result<(), String> {
     let key = wide(RUN_KEY);
     let name = wide(RUN_NAME);
     unsafe {
@@ -27,7 +27,7 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
                 (val.len() * 2) as u32,
             );
             if r.is_err() {
-                return Err(format!("Не удалось включить автозапуск: {r:?}"));
+                return Err(format!("{}: {r:?}", crate::tr(lang, "Не удалось включить автозапуск", "Could not enable autostart")));
             }
         } else {
             let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(name.as_ptr()));

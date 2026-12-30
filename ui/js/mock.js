@@ -56,7 +56,7 @@
 		],
 		settings: { language: "ru", skin: "black", screen: "main", autostart: true, hideFullscreen: true, quietFrom: "23:00", quietTo: "08:00", hotkeyToggle: "Ctrl+Alt+N",
 			hotkeyAllow: "Ctrl+Alt+Y", hotkeyDeny: "Ctrl+Alt+D", sounds: true, music: true, agents: true, modesDir: "C:\\Documents\\Maestro\\modes",
-			boardDir: "C:\\Documents\\Maestro\\board", shelf: true, hud: true, reducedMotion: "system", claudeConnected: true, openChat: true, modes: true },
+			boardDir: "C:\\Documents\\Maestro\\board", shelf: true, hud: true, reducedMotion: "system", claudeConnected: true, openChat: true, hideInFront: true, modes: true },
 		update: { state: "none", version: "0.3.0", progress: 0 },
 	};
 	function send(ev) {

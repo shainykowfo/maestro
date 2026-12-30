@@ -273,8 +273,11 @@ impl Sessions {
             return Err(lang.t("Чат уже закончил — открой его и напиши там", "This chat has finished: open it and write there"));
         }
         let text = cut(text.trim(), MAX_WORDS);
-        if text.is_empty() || s.words.len() >= 10 {
+        if text.is_empty() {
             return Err(lang.t("Нечего отправить", "Nothing to send"));
+        }
+        if s.words.len() >= 10 {
+            return Err(lang.t("Очередь сообщений заполнена", "Message queue is full"));
         }
         s.words.push(text);
         Ok(())
@@ -533,11 +536,22 @@ impl Sessions {
     }
 
     /// Заводит просьбу по `PermissionRequest`. Ответ придёт в `tx`.
-    pub fn ask(&mut self, req: &Request, tx: Sender<Reply>, lang: Lang, now: u64) -> Option<String> {
+    /// `skip` — не показывать просьбу в острове для этого сеанса.
+    pub fn ask(
+        &mut self,
+        req: &Request,
+        tx: Sender<Reply>,
+        lang: Lang,
+        now: u64,
+        skip: impl Fn(&Session) -> bool,
+    ) -> Option<String> {
         let ev = &req.event;
         let id = ev["session_id"].as_str()?;
         let tool = ev["tool_name"].as_str().unwrap_or("");
         let input = &ev["tool_input"];
+        if self.map.get(id).is_some_and(|s| skip(s)) {
+            return None;
+        }
         let project = self.map.get(id)?.project.clone();
         if self.asks.len() >= MAX_ASKS {
             return None;
@@ -751,7 +765,9 @@ mod tests {
         let mut s = Sessions::new(1);
         s.apply(&req(1, ev("UserPromptSubmit", "a")), Lang::Ru, 1);
         assert!(s.hand_over("a", Lang::Ru, 2).is_none());
-        assert!(s.say("a", "  ", Lang::Ru).is_err() && s.say("b", "x", Lang::Ru).is_err());
+        let empty = s.say("a", "  ", Lang::Ru).unwrap_err();
+        assert_eq!(empty, "Нечего отправить");
+        assert_eq!(s.say("b", "x", Lang::Ru).unwrap_err(), "Такого сеанса уже нет");
         s.say("a", "проверь тесты", Lang::Ru).unwrap();
         s.say("a", "и собери", Lang::Ru).unwrap();
         assert_eq!(s.agents_json(|_| true)["list"][0]["words"], 2);
@@ -759,6 +775,12 @@ mod tests {
         assert!(text.ends_with("проверь тесты\n\nи собери"), "{text}");
         assert!(s.hand_over("a", Lang::Ru, 4).is_none());
         assert_eq!(state(&s, "a"), Some(State::Working));
+        for n in 0..10 {
+            s.say("a", &format!("сообщение {n}"), Lang::Ru).unwrap();
+        }
+        let full = s.say("a", "лишнее", Lang::Ru).unwrap_err();
+        assert_ne!(full, empty);
+        assert_eq!(full, "Очередь сообщений заполнена");
         s.apply(&req(5, ev("Stop", "a")), Lang::Ru, 5);
         assert!(s.say("a", "ещё", Lang::Ru).is_err());
     }
@@ -800,7 +822,7 @@ mod tests {
         ask["tool_input"] = json!({"command": "ls"});
         let r = req(3, ask);
         s.apply(&r, Lang::Ru, 3);
-        assert!(s.ask(&r, tx, Lang::Ru, 3).is_some());
+        assert!(s.ask(&r, tx, Lang::Ru, 3, |_| false).is_some());
         let ch = s.tick(|_| false, Lang::Ru, 100);
         assert!(ch.agents);
         assert_eq!(state(&s, "busy"), Some(State::Error));
@@ -821,10 +843,25 @@ mod tests {
         let r = req(1, ask);
         s.apply(&r, Lang::Ru, 1);
         let (tx, rx) = channel();
-        s.ask(&r, tx, Lang::Ru, 1);
+        s.ask(&r, tx, Lang::Ru, 1, |_| false);
         assert!(s.asks[0].danger && !s.asks[0].always);
         assert!(s.tick(|_| true, Lang::Ru, 1 + WAIT_SECS * 1000).asks);
         assert_eq!(rx.try_recv().map(|r| r.decision).ok().as_deref(), Some("pass"));
+    }
+
+    #[test]
+    fn ask_is_skipped_when_the_chat_window_is_in_front() {
+        let mut s = Sessions::new(1);
+        let mut ask = ev("PermissionRequest", "a");
+        ask["tool_name"] = json!("Bash");
+        ask["tool_input"] = json!({"command": "ls"});
+        let r = req(1, ask);
+        s.apply(&r, Lang::Ru, 1);
+        let (tx, _rx) = channel();
+        assert!(s.ask(&r, tx.clone(), Lang::Ru, 1, |s| s.id == "a").is_none());
+        assert!(s.asks.is_empty());
+        assert!(s.ask(&r, tx, Lang::Ru, 1, |_| false).is_some());
+        assert_eq!(s.asks.len(), 1);
     }
 
     #[test]
@@ -863,7 +900,7 @@ mod tests {
         let r = req(50, ask);
         s.apply(&r, Lang::Ru, 50);
         let (tx, _rx) = channel();
-        s.ask(&r, tx, Lang::Ru, 50);
+        s.ask(&r, tx, Lang::Ru, 50, |_| false);
         s.apply(&req(40, ev("Stop", "a")), Lang::Ru, 51);
         assert_eq!((s.asks.len(), state(&s, "a")), (1, Some(State::Waiting)));
         // Помощник, уже закончивший, и закрытый сеанс не возвращаются.

@@ -37,6 +37,20 @@ pub struct Core {
     pub scale: Mutex<f64>,
     pub agents: Hub,
     pub autostart_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    pub(crate) tray_items: Mutex<Option<TrayItems>>,
+}
+
+struct TrayItems {
+    studio: MenuItem<tauri::Wry>,
+    settings: MenuItem<tauri::Wry>,
+    toggle: MenuItem<tauri::Wry>,
+    autostart: CheckMenuItem<tauri::Wry>,
+    restart: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
+pub(crate) fn tr<'a>(lang: &str, ru: &'a str, en: &'a str) -> &'a str {
+    if lang == "en" { en } else { ru }
 }
 
 pub fn emit_maestro(app: &AppHandle, payload: Value) {
@@ -134,10 +148,10 @@ fn toggle_island_by_user(app: &AppHandle) {
 
 /// Занимает клавиши из настроек; о занятых другой программой говорит в острове.
 fn register_hotkeys(app: &AppHandle) -> Option<String> {
-    let (toggle, allow, deny) = {
+    let (toggle, allow, deny, lang) = {
         let core = app.state::<Core>();
         let s = core.settings.lock().unwrap();
-        (s.hotkey_toggle.clone(), s.hotkey_allow.clone(), s.hotkey_deny.clone())
+        (s.hotkey_toggle.clone(), s.hotkey_allow.clone(), s.hotkey_deny.clone(), s.language.clone())
     };
     let answer = |what: &'static str| {
         let app = app.clone();
@@ -148,7 +162,7 @@ fn register_hotkeys(app: &AppHandle) -> Option<String> {
         (toggle, Box::new(move || toggle_island_by_user(&handle))),
         (allow, answer("allow")),
         (deny, answer("deny")),
-    ]);
+    ], &lang);
     if failed.is_empty() {
         return None;
     }
@@ -156,7 +170,7 @@ fn register_hotkeys(app: &AppHandle) -> Option<String> {
     log::log(&format!("hotkeys: {text}"));
     emit_maestro(
         app,
-        json!({ "type": "error", "text": text, "action": { "label": "Открыть настройки", "cmd": "openSettings" } }),
+        json!({ "type": "error", "text": text, "action": { "label": tr(&lang, "Открыть настройки", "Open settings"), "cmd": "openSettings" } }),
     );
     Some(text)
 }
@@ -170,6 +184,20 @@ fn settings_value(core: &Core) -> Value {
 
 fn emit_settings(app: &AppHandle) {
     emit_maestro(app, json!({ "type": "settings", "value": settings_value(&app.state::<Core>()) }));
+}
+
+fn update_tray_language(app: &AppHandle) {
+    let lang = app.state::<Core>().settings.lock().unwrap().language.clone();
+    let core = app.state::<Core>();
+    let tray = core.tray_items.lock().unwrap();
+    if let Some(t) = tray.as_ref() {
+        let _ = t.studio.set_text(tr(&lang, "Открыть студию", "Open studio"));
+        let _ = t.settings.set_text(tr(&lang, "Настройки", "Settings"));
+        let _ = t.toggle.set_text(tr(&lang, "Показать / скрыть остров", "Show / hide the island"));
+        let _ = t.autostart.set_text(tr(&lang, "Автозапуск", "Autostart"));
+        let _ = t.restart.set_text(tr(&lang, "Перезапустить", "Restart"));
+        let _ = t.quit.set_text(tr(&lang, "Выход", "Quit"));
+    }
 }
 
 fn open_settings(app: &AppHandle, section: Option<&str>) -> Result<(), String> {
@@ -243,8 +271,8 @@ fn make_files(app: &AppHandle, what: &str, ids: &[String]) -> Value {
     let made: Result<Vec<PathBuf>, String> = match what {
         "small" => paths.iter().map(|p| files::to_small(p, &lang)).collect(),
         "jpg" => paths.iter().map(|p| files::to_jpg(p)).collect(),
-        "pdf" => files::to_pdf(&paths).map(|p| vec![p]),
-        "zip" => files::to_zip(&paths).map(|p| vec![p]),
+        "pdf" => files::to_pdf(&paths, &lang).map(|p| vec![p]),
+        "zip" => files::to_zip(&paths, &lang).map(|p| vec![p]),
         _ => Err(what.into()),
     };
     match made {
@@ -292,6 +320,7 @@ fn emit_all_snapshots(app: &AppHandle) {
 #[tauri::command]
 async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
     let args = args.unwrap_or_else(|| json!({}));
+    let lang = app.state::<Core>().settings.lock().unwrap().language.clone();
 
     if agents_port::is_agent_command(&name) {
         let answer = app.state::<Core>().agents.command(&name, args);
@@ -334,7 +363,7 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
             json!({ "ok": true })
         }
         "media.toggle" | "media.next" | "media.prev" | "media.seek" | "media.volume"
-        | "media.select" => platform::media::handle_command(&name, &args),
+        | "media.select" => platform::media::handle_command(&name, &args, &lang),
         "shelf.add" => {
             let paths: Vec<String> = args
                 .get("paths")
@@ -376,7 +405,7 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
             let ids: Vec<String> = args["id"].as_str().map(str::to_string).into_iter().collect();
             let paths = app.state::<Core>().shelf.lock().unwrap().paths(&ids, false);
             let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-            match platform::shelf_os::copy_files(&paths) {
+            match platform::shelf_os::copy_files(&paths, &lang) {
                 Ok(()) => json!({ "ok": true }),
                 Err(e) => json!({ "ok": false, "error": e }),
             }
@@ -396,7 +425,7 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
             match path.map(|p| agents::desktop::open(std::path::Path::new(&p))) {
                 Some(Ok(())) => json!({ "ok": true }),
                 Some(Err(e)) => json!({ "ok": false, "error": e.to_string() }),
-                None => json!({ "ok": false, "error": "Файл не найден на полке" }),
+                None => json!({ "ok": false, "error": tr(&lang, "Файл не найден на полке", "File not found on the shelf") }),
             }
         }
         "shelf.copyPath" => {
@@ -409,9 +438,9 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
                 .get(id)
                 .map(|i| i.path.clone());
             let Some(path) = path else {
-                return json!({ "ok": false, "error": "Файл не найден на полке" });
+                return json!({ "ok": false, "error": tr(&lang, "Файл не найден на полке", "File not found on the shelf") });
             };
-            match platform::shelf_os::copy_path(&path) {
+            match platform::shelf_os::copy_path(&path, &lang) {
                 Ok(()) => json!({ "ok": true }),
                 Err(e) => json!({ "ok": false, "error": e }),
             }
@@ -426,31 +455,32 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
                 .get(id)
                 .map(|i| i.path.clone());
             let Some(path) = path else {
-                return json!({ "ok": false, "error": "Файл не найден на полке" });
+                return json!({ "ok": false, "error": tr(&lang, "Файл не найден на полке", "File not found on the shelf") });
             };
             let (tx, rx) = std::sync::mpsc::channel();
+            let drag_lang = lang.clone();
             let started = app.run_on_main_thread(move || {
-                let _ = tx.send(platform::shelf_os::drag_out(&path));
+                let _ = tx.send(platform::shelf_os::drag_out(&path, &drag_lang));
             });
             let done = match started {
                 Ok(()) => tauri::async_runtime::spawn_blocking(move || rx.recv()).await.ok().and_then(Result::ok),
                 Err(_) => None,
             };
-            match done.unwrap_or_else(|| Err("Не удалось перетащить файл".into())) {
+            match done.unwrap_or_else(|| Err(tr(&lang, "Не удалось перетащить файл", "Could not drag the file").into())) {
                 Ok(()) => json!({ "ok": true }),
                 Err(e) => json!({ "ok": false, "error": e }),
             }
         }
         "settings.set" => {
             let Some(key) = args.get("key").and_then(|v| v.as_str()) else {
-                return json!({ "ok": false, "error": "Не указана настройка" });
+                return json!({ "ok": false, "error": tr(&lang, "Не указана настройка", "No setting given") });
             };
             let val = args.get("value").cloned().unwrap_or(Value::Null);
             let mut warn_msg: Option<String> = None;
             let (autostart_val, screen_changed, hotkey_changed) = {
                 let core = app.state::<Core>();
                 let mut s = core.settings.lock().unwrap();
-                if let Err(e) = s.set_key(key, val) {
+                if let Err(e) = s.set_key_lang(key, val, &lang) {
                     return json!({ "ok": false, "error": e });
                 }
                 let _ = s.save_to(&core.dir);
@@ -461,7 +491,7 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
                 )
             };
             if key == "autostart" {
-                if let Err(e) = platform::autostart::set_autostart(autostart_val) {
+                if let Err(e) = platform::autostart::set_autostart(autostart_val, &lang) {
                     warn_msg = Some(e);
                 }
                 if let Some(item) = app.state::<Core>().autostart_item.lock().unwrap().as_ref() {
@@ -474,15 +504,24 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
             if hotkey_changed {
                 warn_msg = register_hotkeys(&app);
             }
-            if matches!(key, "language" | "modesDir" | "boardDir" | "openChat") {
+            if matches!(key, "language" | "modesDir" | "boardDir" | "openChat" | "hideInFront") {
                 let core = app.state::<Core>();
-                let (modes, board, lang, open_chat) = {
+                let (modes, board, lang, open_chat, hide_in_front) = {
                     let s = core.settings.lock().unwrap();
-                    (PathBuf::from(&s.modes_dir), PathBuf::from(&s.board_dir), s.language.clone(), s.open_chat)
+                    (
+                        PathBuf::from(&s.modes_dir),
+                        PathBuf::from(&s.board_dir),
+                        s.language.clone(),
+                        s.open_chat,
+                        s.hide_in_front,
+                    )
                 };
-                core.agents.reconfigure(modes, board, &lang, open_chat);
+                core.agents.reconfigure(modes, board, &lang, open_chat, hide_in_front);
             }
             emit_settings(&app);
+            if key == "language" {
+                update_tray_language(&app);
+            }
             if let Some(w) = warn_msg {
                 json!({ "ok": true, "warning": w })
             } else {
@@ -503,11 +542,11 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
             };
             {
                 let core = app.state::<Core>();
-                let (board, open_chat) = {
+                let (board, open_chat, hide_in_front) = {
                     let s = core.settings.lock().unwrap();
-                    (PathBuf::from(&s.board_dir), s.open_chat)
+                    (PathBuf::from(&s.board_dir), s.open_chat, s.hide_in_front)
                 };
-                core.agents.reconfigure(dir, board, &lang, open_chat);
+                core.agents.reconfigure(dir, board, &lang, open_chat, hide_in_front);
             }
             emit_settings(&app);
             json!({ "ok": true })
@@ -529,7 +568,7 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
         "system" => tools::load(),
         "note.add" => {
             let file = app.state::<Core>().settings.lock().unwrap().notes_file.clone();
-            tools::add_note(&file, args.get("text").and_then(Value::as_str).unwrap_or(""))
+            tools::add_note(&file, args.get("text").and_then(Value::as_str).unwrap_or(""), &lang)
         }
         "update.check" => updates::check(app).await,
         "update.install" => updates::install(&app),
@@ -538,7 +577,7 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
             app.exit(0);
             json!({ "ok": true })
         }
-        _ => json!({ "ok": false, "error": format!("Неизвестная команда: {name}") }),
+        _ => json!({ "ok": false, "error": format!("{}: {name}", tr(&lang, "Неизвестная команда", "Unknown command")) }),
     }
 }
 
@@ -566,17 +605,26 @@ fn on_screen_crash(app: &AppHandle) {
 }
 
 fn setup_tray(app: &AppHandle, autostart: bool) -> tauri::Result<()> {
-    let studio_item = MenuItem::with_id(app, "studio", "Открыть студию", true, None::<&str>)?;
-    let settings_item = MenuItem::with_id(app, "settings", "Настройки", true, None::<&str>)?;
-    let toggle_item = MenuItem::with_id(app, "toggle", "Показать / скрыть остров", true, None::<&str>)?;
+    let lang = app.state::<Core>().settings.lock().unwrap().language.clone();
+    let studio_item = MenuItem::with_id(app, "studio", tr(&lang, "Открыть студию", "Open studio"), true, None::<&str>)?;
+    let settings_item = MenuItem::with_id(app, "settings", tr(&lang, "Настройки", "Settings"), true, None::<&str>)?;
+    let toggle_item = MenuItem::with_id(app, "toggle", tr(&lang, "Показать / скрыть остров", "Show / hide the island"), true, None::<&str>)?;
     let autostart_item =
-        CheckMenuItem::with_id(app, "autostart", "Автозапуск", true, autostart, None::<&str>)?;
+        CheckMenuItem::with_id(app, "autostart", tr(&lang, "Автозапуск", "Autostart"), true, autostart, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let restart_item = MenuItem::with_id(app, "restart", "Перезапустить", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
+    let restart_item = MenuItem::with_id(app, "restart", tr(&lang, "Перезапустить", "Restart"), true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", tr(&lang, "Выход", "Quit"), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&studio_item, &toggle_item, &settings_item, &autostart_item, &sep, &restart_item, &quit_item])?;
 
     *app.state::<Core>().autostart_item.lock().unwrap() = Some(autostart_item.clone());
+    *app.state::<Core>().tray_items.lock().unwrap() = Some(TrayItems {
+        studio: studio_item.clone(),
+        settings: settings_item.clone(),
+        toggle: toggle_item.clone(),
+        autostart: autostart_item.clone(),
+        restart: restart_item.clone(),
+        quit: quit_item.clone(),
+    });
 
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
@@ -592,6 +640,7 @@ fn setup_tray(app: &AppHandle, autostart: bool) -> tauri::Result<()> {
                 std::thread::spawn(move || open_studio(&app));
             }
             "autostart" => {
+                let lang = app.state::<Core>().settings.lock().unwrap().language.clone();
                 let next = {
                     let core = app.state::<Core>();
                     let mut s = core.settings.lock().unwrap();
@@ -599,7 +648,7 @@ fn setup_tray(app: &AppHandle, autostart: bool) -> tauri::Result<()> {
                     let _ = s.save_to(&core.dir);
                     s.autostart
                 };
-                if let Err(e) = platform::autostart::set_autostart(next) {
+                if let Err(e) = platform::autostart::set_autostart(next, &lang) {
                     emit_maestro(app, json!({ "type": "error", "text": e }));
                 }
                 if let Some(item) = app.state::<Core>().autostart_item.lock().unwrap().as_ref() {
@@ -672,6 +721,7 @@ pub fn run() {
                     board_dir: PathBuf::from(&settings.board_dir),
                     language: settings.language.clone(),
                     open_chat: settings.open_chat,
+                    hide_in_front: settings.hide_in_front,
                     data_dir: dir.clone(),
                     claude_dir: None,
                     hook_path: None,
@@ -692,6 +742,7 @@ pub fn run() {
                 scale: Mutex::new(1.0),
                 agents,
                 autostart_item: Mutex::new(None),
+                tray_items: Mutex::new(None),
             });
 
             if let Some(win) = app.get_webview_window("island") {

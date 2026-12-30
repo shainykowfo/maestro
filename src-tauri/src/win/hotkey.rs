@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 static THREAD: Mutex<Option<(u32, JoinHandle<()>)>> = Mutex::new(None);
 
-pub fn parse_combo(combo: &str) -> Result<(HOT_KEY_MODIFIERS, u32), String> {
+pub fn parse_combo(combo: &str, lang: &str) -> Result<(HOT_KEY_MODIFIERS, u32), String> {
     let mut mods = MOD_NOREPEAT;
     let mut vk: Option<u32> = None;
     for part in combo.split('+').map(|s| s.trim()).filter(|s| !s.is_empty()) {
@@ -28,7 +28,7 @@ pub fn parse_combo(combo: &str) -> Result<(HOT_KEY_MODIFIERS, u32), String> {
                 if ch.is_ascii_alphanumeric() {
                     vk = Some(ch as u32);
                 } else {
-                    return Err(format!("Неизвестная клавиша: {part}"));
+                    return Err(format!("{}: {part}", crate::tr(lang, "Неизвестная клавиша", "Unknown key")));
                 }
             }
             "space" => vk = Some(0x20),
@@ -42,11 +42,11 @@ pub fn parse_combo(combo: &str) -> Result<(HOT_KEY_MODIFIERS, u32), String> {
                     }
                 }
             }
-            other => return Err(format!("Неизвестная клавиша: {other}")),
+            other => return Err(format!("{}: {other}", crate::tr(lang, "Неизвестная клавиша", "Unknown key"))),
         }
     }
     let Some(vk) = vk else {
-        return Err(format!("Не указана основная клавиша в «{combo}»"));
+        return Err(format!("{} {combo}", crate::tr(lang, "Не указана основная клавиша в", "Main key is missing in")));
     };
     Ok((mods, vk))
 }
@@ -54,14 +54,15 @@ pub fn parse_combo(combo: &str) -> Result<(HOT_KEY_MODIFIERS, u32), String> {
 pub type Press = Box<dyn Fn() + Send>;
 
 /// Заменяет все клавиши разом. Возвращает, что занять не удалось.
-pub fn register(keys: Vec<(String, Press)>) -> Vec<String> {
+pub fn register(keys: Vec<(String, Press)>, lang: &str) -> Vec<String> {
     unregister();
+    let lang = lang.to_string();
     let mut failed = vec![];
     let mut wanted = vec![];
     for (combo, press) in keys {
         match combo.trim() {
             "" => {}
-            c => match parse_combo(c) {
+            c => match parse_combo(c, &lang) {
                 Ok(k) => wanted.push((c.to_string(), k, press)),
                 Err(e) => failed.push(e),
             },
@@ -75,7 +76,8 @@ pub fn register(keys: Vec<(String, Press)>) -> Vec<String> {
         let mut busy = vec![];
         for (i, (combo, (mods, vk), _)) in wanted.iter().enumerate() {
             if RegisterHotKey(None, i as i32 + 1, *mods, *vk).is_err() {
-                busy.push(format!("Клавиша {combo} уже занята другой программой"));
+                let line = crate::tr(&lang, "Клавиша уже занята другой программой", "Key is already used by another program");
+                busy.push(format!("{line}: {combo}"));
             }
         }
         let _ = tx.send((GetCurrentThreadId(), busy));

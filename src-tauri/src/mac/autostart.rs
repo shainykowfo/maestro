@@ -6,7 +6,7 @@ fn agent_file() -> PathBuf {
         .join("Library/LaunchAgents/io.github.shainykowfo.maestro.autostart.plist")
 }
 
-pub fn set_autostart(on: bool) -> Result<(), String> {
+pub fn set_autostart(on: bool, _lang: &str) -> Result<(), String> {
     let file = agent_file();
     if !on {
         let _ = std::fs::remove_file(file);

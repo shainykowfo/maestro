@@ -141,6 +141,8 @@
 		});
 		document.title = t("sTitle");
 		document.documentElement.lang = lang();
+		var side = $(".side");
+		if (side) side.setAttribute("aria-label", t("sSections"));
 	}
 	function render() {
 		renderNav();
@@ -169,7 +171,7 @@
 		c.append(card);
 		c = card;
 		if (section === "general") {
-			add("sLang", opts("language", [["ru", "Русский"], ["en", "English"]]));
+			add("sLang", opts("language", [["ru", t("langRu")], ["en", t("langEn")]]));
 			add("sReducedMotion", opts("reducedMotion", [["system", t("sSystem")], ["on", t("sOn")], ["off", t("sOff")]]));
 			toggles([["sAutostart", "autostart"], ["sSounds", "sounds"]]);
 		} else if (section === "island") {
@@ -183,6 +185,7 @@
 			c.appendChild(rowEl(t("sQuietFrom") + " / " + t("sQuietTo"), quiet));
 		} else if (section === "claude") {
 			c.appendChild(rowEl(t("sAgentsToggle"), toggleEl("agents")));
+			c.appendChild(rowEl(t("sHideInFront"), toggleEl("hideInFront"), t("sHideInFrontSub")));
 			var status = document.createElement("span");
 			status.className = "row-sub";
 			status.textContent = settings.claudeConnected ? t("sClaudeConnected") : t("sClaudeDisconnected");
