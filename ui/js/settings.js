@@ -177,7 +177,9 @@
 		} else if (section === "island") {
 			add("sSkin", opts("skin", [["black", t("sSkinBlack")], ["cover", t("sSkinCover")]]));
 			add("sScreen", opts("screen", [["main", t("sScreenMain")], ["cursor", t("sScreenCursor")]]));
-			toggles([["sHideFullscreen", "hideFullscreen"], ["sMusicToggle", "music"], ["sHud", "hud"], ["sShelf", "shelf"]]);
+			toggles([["sHideFullscreen", "hideFullscreen"], ["sMusicToggle", "music"], ["sShelf", "shelf"]]);
+			c.appendChild(rowEl(t("sLevels"), opts("levels", [["maestro", "Maestro"], ["windows", "Windows"]]), t("sLevelsSub")));
+			toggles([["sHud", "hud"]]);
 			var quiet = document.createElement("div"), sep = document.createElement("span");
 			quiet.className = "quiet";
 			sep.textContent = "—";
@@ -226,7 +228,7 @@
 			ver.className = "row-value";
 			var app = window.__TAURI__ && window.__TAURI__.app;
 			if (app && app.getVersion) app.getVersion().then(function (v) { ver.textContent = v; }, function () {});
-			else ver.textContent = "0.3.0";
+			else ver.textContent = "0.4.0";
 			c.appendChild(rowEl(t("sVersion"), ver, t("sLicense")));
 			var st = updateInfo.state, fresh = st === "available" || st === "ready";
 			var bChk = document.createElement("button");

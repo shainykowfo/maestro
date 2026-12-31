@@ -36,9 +36,9 @@
 					playing: false, position: 42000, at: now, duration: 184000, canSeek: true, canNext: true, canPrev: true, volume: 0.5 },
 			], active: "Spotify.exe" },
 		agents: [ { id: "sess-voxly", project: "Voxly", title: "Ускорить распознавание и убрать паузы", state: "waiting",
-				action: "Ждёт разрешения: npm run build", since: now - 12 * 60000, steps: [{ text: "Читает flow.rs", at: now - 13 * 60000 }], subagents: 1,
+				action: "Ждёт разрешения: npm run build", since: now - 12 * 60000, waiting_since: now - 12 * 60000, steps: [{ text: "Читает flow.rs", at: now - 13 * 60000 }], subagents: 1,
 				 lastMessage: "Собрал релизную конфигурацию, осталось проверить запуск.", }, { id: "sess-jarvis", project: "Website", title: "Сводка открытых задач за день", state: "working",
-				action: "Читает заметки проекта", since: now - 4 * 60000, steps: [], subagents: 0, lastMessage: "", plan: { done: 2, total: 5, now: "Собрать сводку" }, }, { id: "sess-maestro", project: "Maestro", title: "Собрать интерфейс острова", state: "done", action: "Готово",
+				action: "Читает заметки проекта", since: now - 4 * 60000, waiting_since: 0, steps: [], subagents: 0, lastMessage: "", plan: { done: 2, total: 5, now: "Собрать сводку" }, }, { id: "sess-maestro", project: "Maestro", title: "Собрать интерфейс острова", state: "done", action: "Готово",
 				since: now - 25 * 60000, steps: [], subagents: 2, lastMessage: "Все 12 проверок интерфейса прошли без ошибок.", },
 		],
 		ask: [],
@@ -56,7 +56,7 @@
 		],
 		settings: { language: "ru", skin: "black", screen: "main", autostart: true, hideFullscreen: true, quietFrom: "23:00", quietTo: "08:00", hotkeyToggle: "Ctrl+Alt+N",
 			hotkeyAllow: "Ctrl+Alt+Y", hotkeyDeny: "Ctrl+Alt+D", sounds: true, music: true, agents: true, modesDir: "C:\\Documents\\Maestro\\modes",
-			boardDir: "C:\\Documents\\Maestro\\board", shelf: true, hud: true, reducedMotion: "system", claudeConnected: true, openChat: true, hideInFront: true, modes: true },
+			boardDir: "C:\\Documents\\Maestro\\board", shelf: true, hud: true, levels: "maestro", reducedMotion: "system", claudeConnected: true, openChat: true, hideInFront: true, modes: true },
 		update: { state: "none", version: "0.3.0", progress: 0 },
 	};
 	function send(ev) {
@@ -234,6 +234,7 @@
 				return { ok: true };
 			case "system":
 				return { ok: true, cpu: 23, mem: 61 };
+			case "levels.ready":
 			case "awake.set":
 			case "modes.examples":
 			case "note.add":

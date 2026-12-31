@@ -58,9 +58,24 @@ test("hud главнее музыки, но истекает через 1.5с", 
   assert.equal(r2.idleKind, "music");
 });
 
-test("идёт режим главнее hud", () => {
-  const r = P.resolve({ now, modes: runningMode, hud: { kind: "volume", value: 0.5 }, hudUntil: now + 1500 });
-  assert.equal(r.state, "work");
+test("громкость видна поверх работы режима и «готово»", () => {
+  const hud = { kind: "volume", value: 0.5 }, hudUntil = now + 1500;
+  assert.equal(P.resolve({ now, modes: runningMode, hud, hudUntil }).state, "hud");
+  assert.equal(P.resolve({ now, ready: { text: "Готово" }, readyUntil: now + 3000, hud, hudUntil }).state, "hud");
+  assert.equal(P.resolve({ now, modes: runningMode, hud, hudUntil: now - 1 }).state, "work");
+});
+
+test("показатель Windows прячем, только когда остров покажет громкость сам", () => {
+  const settings = { levels: "maestro" }, seen = { state: "shown" };
+  assert.equal(P.showsLevels({ settings, window: seen }), true);
+  assert.equal(P.showsLevels({ settings, window: seen, modes: runningMode }), true);
+  assert.equal(P.showsLevels({ settings: { levels: "windows" }, window: seen }), false);
+  assert.equal(P.showsLevels({ settings, window: { state: "hidden" } }), false);
+  assert.equal(P.showsLevels({ settings, window: seen, asks: [{ id: "a", kind: "permission" }] }), false);
+  assert.equal(P.showsLevels({ settings, window: seen, error: { text: "x" } }), false);
+  const pad = (n) => String(n).padStart(2, "0"), at = (m) => { const d = new Date(Date.now() + m * 60000); return pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+  assert.equal(P.showsLevels({ settings: { ...settings, quietFrom: at(-5), quietTo: at(5) }, window: seen }), false);
+  assert.ok(P.isLevel("brightness") && P.isLevel("mute") && !P.isLevel("charger") && !P.isLevel("mic"));
 });
 
 test("готово главнее режима", () => {

@@ -5,16 +5,33 @@ use std::collections::HashMap;
 
 pub type Palette = [String; 3];
 
-const FALLBACK_PALETTE: [&str; 3] = ["#1d3a6b", "#5c255e", "#1c544e"];
+const NEUTRAL_PALETTE: [&str; 3] = ["#2a2a2e", "#202024", "#18181c"];
 
-/// Extract 3 distinct, saturated, white-text-readable colors from encoded image bytes.
+/// Fast FNV-1a 64-bit hash for caching palettes by image content instead of track title.
+pub fn content_hash(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Extract 3 colors from encoded image bytes.
 pub fn extract_from_bytes(bytes: &[u8]) -> Palette {
+    if bytes.is_empty() {
+        return [
+            NEUTRAL_PALETTE[0].into(),
+            NEUTRAL_PALETTE[1].into(),
+            NEUTRAL_PALETTE[2].into(),
+        ];
+    }
     match image::load_from_memory(bytes) {
         Ok(img) => extract_from_image(&img),
         Err(_) => [
-            FALLBACK_PALETTE[0].into(),
-            FALLBACK_PALETTE[1].into(),
-            FALLBACK_PALETTE[2].into(),
+            NEUTRAL_PALETTE[0].into(),
+            NEUTRAL_PALETTE[1].into(),
+            NEUTRAL_PALETTE[2].into(),
         ],
     }
 }
@@ -71,22 +88,25 @@ pub fn extract_from_image(img: &DynamicImage) -> Palette {
         }
     }
 
-    // Fill remaining slots harmoniously around the primary hue (or tasteful defaults for grayscale art)
+    // Fill remaining slots using the same hue at different lightness (never invent unrelated hues).
+    // For grayscale / monochrome images, return neutral shades.
     if picked.is_empty() {
-        picked.push(rgb_hex_to_hsl(FALLBACK_PALETTE[0]));
-        picked.push(rgb_hex_to_hsl(FALLBACK_PALETTE[1]));
-        picked.push(rgb_hex_to_hsl(FALLBACK_PALETTE[2]));
+        return [
+            NEUTRAL_PALETTE[0].into(),
+            NEUTRAL_PALETTE[1].into(),
+            NEUTRAL_PALETTE[2].into(),
+        ];
     } else {
-        let base_h = picked[0].0;
-        let base_s = picked[0].2.min(0.68).max(0.48);
-        let offsets = [110.0, 220.0, 55.0, 165.0];
+        let (base_h, base_s, base_l) = picked[0];
+        let lightness_variants = [
+            (base_l * 0.68).max(0.14),
+            (base_l * 1.28).min(0.42),
+            (base_l * 0.48).max(0.10),
+        ];
         let mut i = 0;
-        while picked.len() < 3 && i < offsets.len() {
-            let nh = (base_h + offsets[i]) % 360.0;
-            if picked.iter().all(|&(ph, _, _)| hue_distance(nh, ph) >= 35.0) {
-                let (h, s, l) = normalize_for_white_text(nh, base_s, 0.34);
-                picked.push((h, s, l));
-            }
+        while picked.len() < 3 && i < lightness_variants.len() {
+            let (h, s, l) = normalize_for_white_text(base_h, base_s, lightness_variants[i]);
+            picked.push((h, s, l));
             i += 1;
         }
     }
@@ -192,15 +212,10 @@ pub fn parse_hex(hex: &str) -> (f64, f64, f64) {
     (r, g, b)
 }
 
-fn rgb_hex_to_hsl(hex: &str) -> (f64, f64, f64) {
-    let (r, g, b) = parse_hex(hex);
-    rgb_to_hsl(r, g, b)
-}
-
-/// Bounded per-track palette cache so colors are computed once per track and memory stays flat.
+/// Bounded palette cache keyed by image content hash so a new thumbnail for the same song recomputes.
 pub struct PaletteCache {
-    map: HashMap<String, Palette>,
-    order: std::collections::VecDeque<String>,
+    map: HashMap<u64, Palette>,
+    order: std::collections::VecDeque<u64>,
     cap: usize,
 }
 
@@ -213,8 +228,9 @@ impl PaletteCache {
         }
     }
 
-    pub fn get_or_compute(&mut self, key: &str, bytes: &[u8]) -> Palette {
-        if let Some(p) = self.map.get(key) {
+    pub fn get_or_compute(&mut self, bytes: &[u8]) -> Palette {
+        let key = content_hash(bytes);
+        if let Some(p) = self.map.get(&key) {
             return p.clone();
         }
         let p = extract_from_bytes(bytes);
@@ -223,8 +239,8 @@ impl PaletteCache {
                 self.map.remove(&old);
             }
         }
-        self.order.push_back(key.to_string());
-        self.map.insert(key.to_string(), p.clone());
+        self.order.push_back(key);
+        self.map.insert(key, p.clone());
         p
     }
 }
@@ -238,74 +254,77 @@ mod tests {
         DynamicImage::ImageRgba8(RgbaImage::from_pixel(64, 64, Rgba([r, g, b, 255])))
     }
 
-    fn split_img(colors: &[[u8; 3]]) -> DynamicImage {
-        let mut img = RgbaImage::new(64, 64);
-        for y in 0..64 {
-            for x in 0..64 {
-                let idx = (x as usize * colors.len()) / 64;
-                let c = colors[idx.min(colors.len() - 1)];
-                img.put_pixel(x, y, Rgba([c[0], c[1], c[2], 255]));
-            }
-        }
-        DynamicImage::ImageRgba8(img)
-    }
-
-    fn assert_valid_palette(name: &str, p: &Palette) {
-        let parsed: Vec<_> = p.iter().map(|h| {
+    fn assert_readable_palette(name: &str, p: &Palette) {
+        for h in p {
             assert_eq!(h.len(), 7, "{name}: bad hex {h}");
             assert!(h.starts_with('#'), "{name}: missing # in {h}");
             let (r, g, b) = parse_hex(h);
             let contrast = contrast_with_white(r, g, b);
             assert!(contrast >= 4.5, "{name}: color {h} has contrast {contrast:.2} < 4.5");
-            let (hue, sat, _l) = rgb_to_hsl(r, g, b);
-            assert!(sat >= 0.40, "{name}: color {h} is too gray (sat={sat:.2})");
-            (hue, h.clone())
-        }).collect();
+        }
+    }
 
-        for i in 0..3 {
-            for j in (i + 1)..3 {
-                let d = hue_distance(parsed[i].0, parsed[j].0);
-                assert!(
-                    d >= 24.0,
-                    "{name}: colors {} and {} too close (hue diff {d:.1})",
-                    parsed[i].1,
-                    parsed[j].1
-                );
-            }
+    fn encode_png(img: &DynamicImage) -> Vec<u8> {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
+        buf.into_inner()
+    }
+
+    #[test]
+    fn orange_image_does_not_produce_green() {
+        let p = extract_from_image(&solid_img(255, 110, 20));
+        assert_readable_palette("orange", &p);
+        for h in &p {
+            let (r, g, b) = parse_hex(h);
+            let (hue, _s, _l) = rgb_to_hsl(r, g, b);
+            assert!(
+                !(hue > 75.0 && hue < 175.0),
+                "orange produced green-ish color {h} (hue={hue:.1})"
+            );
         }
     }
 
     #[test]
-    fn twelve_diverse_covers_produce_distinct_readable_colors() {
-        let covers: Vec<(&str, DynamicImage)> = vec![
-            ("pure_black", solid_img(0, 0, 0)),
-            ("pure_white", solid_img(255, 255, 255)),
-            ("mid_gray", solid_img(128, 128, 128)),
-            ("neon_red", solid_img(255, 20, 40)),
-            ("bright_yellow", solid_img(250, 240, 60)),
-            ("deep_blue", solid_img(10, 30, 180)),
-            ("cyan_mint", solid_img(0, 230, 200)),
-            ("rgb_trio", split_img(&[[220, 30, 30], [30, 200, 50], [30, 60, 220]])),
-            ("sunset", split_img(&[[255, 90, 20], [210, 30, 140], [60, 20, 110]])),
-            ("forest", split_img(&[[20, 100, 40], [90, 160, 40], [20, 60, 70]])),
-            ("pastel_pink_blue", split_img(&[[255, 190, 210], [180, 210, 255], [220, 255, 200]])),
-            ("purple_gold", split_img(&[[120, 20, 190], [240, 180, 30], [10, 10, 15]])),
-        ];
-        assert_eq!(covers.len(), 12);
-        for (name, img) in covers {
-            let p = extract_from_image(&img);
-            assert_valid_palette(name, &p);
+    fn purple_image_produces_purple() {
+        let p = extract_from_image(&solid_img(150, 40, 220));
+        assert_readable_palette("purple", &p);
+        let (r, g, b) = parse_hex(&p[0]);
+        let (hue, s, _l) = rgb_to_hsl(r, g, b);
+        assert!(s >= 0.40, "purple should stay saturated, got sat={s:.2}");
+        assert!(hue >= 245.0 && hue <= 315.0, "expected purple hue, got {hue:.1} ({})", p[0]);
+    }
+
+    #[test]
+    fn gray_image_produces_neutral() {
+        let p = extract_from_image(&solid_img(128, 128, 128));
+        assert_readable_palette("gray", &p);
+        for h in &p {
+            let (r, g, b) = parse_hex(h);
+            let (_hue, s, _l) = rgb_to_hsl(r, g, b);
+            assert!(s < 0.15, "gray should be neutral, got {h} (sat={s:.2})");
         }
+    }
+
+    #[test]
+    fn same_song_with_new_image_changes_color() {
+        let mut cache = PaletteCache::new(8);
+        let orange = encode_png(&solid_img(255, 110, 20));
+        let purple = encode_png(&solid_img(150, 40, 220));
+        let p1 = cache.get_or_compute(&orange);
+        let p2 = cache.get_or_compute(&purple);
+        assert_ne!(p1[0], p2[0], "new image must produce new palette");
     }
 
     #[test]
     fn palette_cache_reuses_and_bounds_memory() {
         let mut cache = PaletteCache::new(8);
-        let p1 = cache.get_or_compute("track-1", b"invalid");
-        let p2 = cache.get_or_compute("track-1", b"different-bytes");
+        let orange = encode_png(&solid_img(255, 110, 20));
+        let p1 = cache.get_or_compute(&orange);
+        let p2 = cache.get_or_compute(&orange);
         assert_eq!(p1, p2);
-        for i in 0..30 {
-            let _ = cache.get_or_compute(&format!("track-{i}"), b"invalid");
+        for i in 0..30u8 {
+            let img = encode_png(&solid_img(i * 8, 50, 120));
+            let _ = cache.get_or_compute(&img);
         }
         assert!(cache.map.len() <= 8);
     }

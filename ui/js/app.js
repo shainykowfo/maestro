@@ -5,7 +5,7 @@
 	const C = window.MaestroColor, M = window.MaestroMotion, H = window.MaestroPeople, O = window.MaestroOffice, S = window.MaestroStats;
 	const $ = (s, r) => (r || document).querySelector(s);
 	const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
-	const island = $("#island"), ears = $("#ears"), fly = $("#flyCover");
+	const island = $("#island"), islandBg = $("#islandBg"), islandPath = $("#islandPath"), islandShade = $("#islandShade"), fly = $("#flyCover");
 	const icon = (name, cls) => `<svg${cls ? ` class="${cls}"` : ""} aria-hidden="true"><use href="#i-${name}"/></svg>`;
 	const node = (tag, cls, text) => {
 		const el = document.createElement(tag);
@@ -98,7 +98,7 @@
 	}
 
 	/* ---------- форма острова ---------- */
-	let curW = 96, curH = 7;
+	let curW = 96, curH = 7, curR = 18;
 	function sendShape(w, h, r) {
 		const key = [w, h, r].map(Math.round).join("x");
 		if (key === ui.lastShapeKey) return;
@@ -106,11 +106,50 @@
 		// по этой форме программа решает, где остров ловит мышь, а где клики проходят насквозь
 		B.invoke("shape", { w: Math.round(w), h: Math.round(h), r: Math.round(r) });
 	}
-	function applyShape() {
-		island.style.width = curW.toFixed(1) + "px";
-		island.style.height = Math.max(4, curH).toFixed(1) + "px";
-		ears.style.width = (curW + 20).toFixed(1) + "px";
+	/** Тело и уголки у края экрана одним контуром: между отдельными кусками оставалась светлая щель. */
+	function islandPathD(x, w, h, r, e) {
+		r = Math.max(0, Math.min(r, w / 2, h - Math.min(e, h)));
+		e = Math.max(0, Math.min(e, h));
+		const R = x + w, arc = (q, out, tx, ty) => q ? `A${q} ${q} 0 0 ${out} ${tx} ${ty}` : `L${tx} ${ty}`;
+		// выше экрана контур продолжается: иначе сглаживание осветляет самый верхний ряд точек
+		return `M${x - e} -6V0${arc(e, 1, x, e)}V${h - r}${arc(r, 0, x + r, h)}H${R - r}${arc(r, 0, R, h - r)}V${e}${arc(e, 1, R + e, 0)}V-6Z`;
 	}
+	/** Края ставим точно на пиксели экрана: слева и справа поровну, при любом масштабе. */
+	function snap(winW, w, h, dpr) {
+		const all = Math.round(winW * dpr), px = Math.round(w * dpr), wide = px + (px + all) % 2;
+		return { x: (all - wide) / 2 / dpr, w: wide / dpr, h: Math.round(Math.max(4, h) * dpr) / dpr };
+	}
+	const inTauri = () => document.documentElement.classList.contains("in-tauri");
+	function applyShape() {
+		if (!inTauri()) {
+			island.style.width = curW.toFixed(1) + "px";
+			island.style.height = Math.max(4, curH).toFixed(1) + "px";
+			return;
+		}
+		const p = snap(window.innerWidth, curW, curH, window.devicePixelRatio || 1);
+		const bare = island.dataset.skin === "cover", strip = island.dataset.state === "idle" && island.dataset.idle === "empty";
+		const r = Math.max(4, Math.min(curR, p.h - 4));
+		island.style.left = p.x + "px";
+		island.style.width = p.w + "px";
+		island.style.height = p.h + "px";
+		island.style.borderRadius = `0 0 ${r}px ${r}px`;
+		islandBg.classList.toggle("off", bare);
+		islandBg.classList.toggle("flat", strip);
+		if (bare) return;
+		const d = islandPathD(p.x, p.w, p.h, r, strip ? 0 : 10);
+		islandPath.setAttribute("d", d);
+		islandShade.setAttribute("d", d);
+	}
+	window.addEventListener("resize", () => applyShape());
+	if (window.matchMedia) {
+		const watchDpr = () => {
+			const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+			const onChange = () => { applyShape(); watchDpr(); };
+			if (mq.addEventListener) mq.addEventListener("change", onChange, { once: true });
+		};
+		watchDpr();
+	}
+	const rSpring = new M.Spring({ from: curR, stiffness: 360, damping: 34, mass: 1, onUpdate: (v) => { curR = v; applyShape(); } });
 	const wSpring = new M.Spring({ from: curW, stiffness: 360, damping: 30, mass: 1, onUpdate: (v) => { curW = v; applyShape(); } });
 	const hSpring = new M.Spring({ from: curH, stiffness: 360, damping: 30, mass: 1, onUpdate: (v) => { curH = v; applyShape(); } });
 	function measure(sel, min, max) {
@@ -136,7 +175,7 @@
 		switch (st) {
 			case "idle": return [ui.idleKind === "both" ? 144 + 30 * ui.crewN + (ui.crewWaits ? 54 : ui.ticks ? 62 : 0) : ui.idleKind === "agents" ? (ui.crewWaits ? 158 : 114 + (ui.ticks ? 18 : ui.longRun ? 14 : 0)) + 34 * ui.crewN : (IDLE_W[ui.idleKind] || 188) + (ui.ticks ? 62 : 0), ui.idleKind === "empty" ? 7 : 36];
 			case "hover": return ui.hoverKind === "player" ? [440, 124] : ui.hoverKind === "agents" ? [Math.min(500, max), 178] : tall(420, "#viewHover", 64, 190);
-			case "hud": return [300, 38];
+			case "hud": return [store.hud && store.hud.kind === "charger" ? 350 : 300, 38];
 			case "ready": return store.ready && store.ready.agent ? tall(490, "#viewReady", 84, 150) : [Math.min(ui.readyW || 380, max), 38];
 			case "work": return [Math.min(420, max), 38];
 			case "permission": return tall(480, "#viewPermission", 112, 260);
@@ -169,9 +208,12 @@
 		later("clip", 200, () => clipWords(view));
 		// у полоски в покое зона пошире, чтобы попадать с размаху
 		const strip = ui.state === "idle" && ui.idleKind === "empty";
-		sendShape(strip ? 170 : w, h, strip ? 0 : RADIUS[ui.state] || 28);
+		const r = strip ? 0 : island.classList.contains("tall-ready") ? 26 : RADIUS[ui.state] || 28;
+		sendShape(strip ? 170 : w, h, r);
+		rSpring.to(r);
 		wSpring.to(w);
 		hSpring.to(h);
+		applyShape();
 		flyTo(w);
 	}
 	/** Обложка одна на все виды: она не пропадает, а едет на своё место вместе с островом. */
@@ -374,14 +416,14 @@
 	}
 	/* ---------- студия: у каждого чата свой стол ---------- */
 	const studios = [["#studio", "#studioTags", () => ui.state === "open" && ui.tab === "home"], ["#hoverStudio", "#hoverTags", () => ui.state === "hover" && ui.hoverKind === "agents"]].map(([host, tags, on]) => ({
-		on, scene: O.mount($(host), $(tags), { who: (id) => store.agents.find((g) => g.id === id), name: agentName, about: (a) => agentName(a) + " · " + agentText(a), pick: focusAgent }),
+		on, scene: O.mount($(host), $(tags), { who: (id) => store.agents.find((g) => g.id === id), name: agentName, about: (a) => agentName(a) + " · " + agentText(a), pick: focusAgent, tip: (a, ms) => t("catWaits", { t: I.fmtSpan(lang(), ms) }) }),
 	}));
 	function syncStudios() {
 		const lim = store.limits || {}, used = (l) => (l && typeof l.used === "number" ? l.used : undefined), tr = activeTrack();
 		studios.forEach(({ scene, on }) => {
 			if (!on() || store.window.state === "hidden") { scene.stop(); return; }
 			scene.still = M.isReduced();
-			scene.set(agents().map((a) => ({ id: a.id, pose: poseOf(a), helpers: a.state === "working" ? a.subagents || 0 : 0 })), { five: used(lim.fiveHour), week: used(lim.week), music: !!(tr && tr.playing) });
+			scene.set(agents().map((a) => ({ id: a.id, pose: poseOf(a), helpers: a.state === "working" ? a.subagents || 0 : 0, waitingSince: a.waiting_since || (a.state === "waiting" ? a.since || 0 : 0) })), { five: used(lim.fiveHour), week: used(lim.week), music: !!(tr && tr.playing) });
 			scene.start();
 		});
 	}
@@ -1059,11 +1101,11 @@
 		$("#workText").textContent = run.step || "";
 		$("#workTime").textContent = duration(run);
 	}
-	const HUD = { volume: ["vol", "volumeLabel"], mute: ["mute", "muteLabel"], mic: ["mic", "micLabel"], battery: ["battery", "batteryLabel"], device: ["headphones", "deviceLabel"], track: ["note", "volumeLabel"] };
+	const HUD = { volume: ["vol", "volumeLabel"], mute: ["mute", "muteLabel"], mic: ["mic", "micLabel"], battery: ["battery", "batteryLabel"], brightness: ["sun", "brightnessLabel"], charger: ["plug", "chargerOn"], device: ["headphones", "deviceLabel"], track: ["note", "volumeLabel"] };
 	function renderHud(hud) {
 		const look = HUD[hud.kind] || HUD.volume, v = Math.round(Math.max(0, Math.min(1, Number(hud.value) || 0)) * 100), plain = hud.kind === "device" || hud.kind === "track";
 		$("#hudUse").setAttribute("href", "#i-" + look[0]);
-		$("#hudLabel").textContent = hud.text || t(look[1]);
+		$("#hudLabel").textContent = hud.text || t(hud.kind === "charger" && !hud.on ? "chargerOff" : look[1]);
 		$("#hudBar").hidden = $("#hudVal").hidden = plain;
 		$("#hudBarFill").style.width = (hud.kind === "mute" ? 0 : v) + "%";
 		$("#hudVal").textContent = (hud.kind === "mute" ? 0 : v) + "%";
@@ -1147,11 +1189,21 @@
 		island.dataset.idle = ui.idleKind;
 		island.classList.toggle("tall-ready", next === "ready" && !!res.item.agent);
 		markSeen();
+		tellLevels();
 		syncFocus();
 		syncLoops();
 		syncShape();
 		syncStudios();
 	}
+	/** Программа прячет показатель громкости Windows, только пока остров готов показать её сам. */
+	function tellLevels() {
+		const on = P.showsLevels(store) && ui.mode !== "open" && !store.onboardingOverlay && !store.updateOverlay;
+		if (on === ui.levelsOn) return;
+		ui.levelsOn = on;
+		cmd("levels.ready", { on });
+	}
+	// тихие часы начинаются и кончаются без событий
+	setInterval(tellLevels, 30000);
 	function syncFocus() {
 		const asking = ui.state === "question" || ui.state === "permission";
 		if (!asking) ui.askFocus = false;
@@ -1207,6 +1259,7 @@
 				store.agents.forEach((g) => { was[g.id] = g.state; });
 				if (errKey(ev.list || []) !== errKey(store.agents)) { store.errorAgentDismissed = false; cancel("err"); }
 				store.agents = ev.list || [];
+				H.setLooks(store.agents);
 				store.agents.forEach((g) => {
 					if (g.state === "working" && was[g.id] !== "working" && was[g.id] !== "waiting") ui.startedAt[g.id] = g.since || Date.now();
 					if (g.state === "done" && (was[g.id] === "working" || was[g.id] === "waiting")) {
@@ -1254,7 +1307,8 @@
 				if (ev.on && store.settings.shelf !== false) openTab("shelf");
 				break;
 			case "hud":
-				if (store.settings.hud === false || P.isQuiet(store.settings)) return;
+				if (P.isLevel(ev.kind) ? store.settings.levels === "windows" : store.settings.hud === false) return;
+				if (P.isQuiet(store.settings)) return;
 				store.hud = ev;
 				store.hudUntil = Date.now() + P.HUD_MS;
 				later("hud", P.HUD_MS, () => { store.hud = null; syncDisplay(); });
@@ -1273,6 +1327,7 @@
 				break;
 			case "window":
 				store.window = { state: ev.state, scale: ev.scale || 1, screen: ev.screen || { w: 1536, h: 864 } };
+				tellLevels();
 				syncLoops();
 				syncShape();
 				break;
@@ -1541,6 +1596,7 @@
 			document.getAnimations().forEach((a) => { if (a.effect && a.effect.getTiming().iterations !== Infinity) a.finish(); });
 			wSpring.jumpTo(w);
 			hSpring.jumpTo(h);
+			rSpring.jumpTo(rSpring.target);
 			studios.forEach(({ scene }) => { if (scene.timer) { scene.settle(); } });
 	const to = slot(w);
 			if (to) flySprings.forEach((sp, k) => sp.jumpTo(to[k]));

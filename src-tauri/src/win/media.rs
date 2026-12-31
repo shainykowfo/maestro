@@ -1,11 +1,12 @@
 //! Windows media controller using `GlobalSystemMediaTransportControlsSessionManager` (GSMTC)
 //! and per-app audio volume via `ISimpleAudioVolume` (`IAudioSessionManager2`).
-use crate::colors::PaletteCache;
+use super::covers::Covers;
 use base64::Engine;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{
     CurrentSessionChangedEventArgs, GlobalSystemMediaTransportControlsSession as Session,
@@ -34,8 +35,7 @@ type StateHook = Arc<dyn Fn(bool, Option<u32>) + Send + Sync>;
 struct Inner {
     manager: Option<Manager>,
     active_override: Option<String>,
-    palette_cache: PaletteCache,
-    last_cover_key: HashMap<String, (String, Option<String>, [String; 3])>,
+    covers: Covers,
     last_snapshot: Value,
     sink: Option<MediaSink>,
     state_hook: Option<StateHook>,
@@ -48,8 +48,7 @@ fn inner() -> &'static Mutex<Inner> {
         Mutex::new(Inner {
             manager: None,
             active_override: None,
-            palette_cache: PaletteCache::new(64),
-            last_cover_key: HashMap::new(),
+            covers: Covers::default(),
             last_snapshot: json!({ "type": "media", "players": [], "active": Value::Null }),
             sink: None,
             state_hook: None,
@@ -101,8 +100,21 @@ pub fn start(
             Ok(())
         }));
         refresh_and_emit();
-        while woken.recv().is_ok() {
-            std::thread::sleep(std::time::Duration::from_millis(30));
+        loop {
+            // Обложка часто приходит позже названия: после смены трека заглядываем ещё несколько раз.
+            let next = inner().lock().unwrap().covers.next_look(Instant::now());
+            match next {
+                Some(wait) => match woken.recv_timeout(wait) {
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                    _ => {}
+                },
+                None => {
+                    if woken.recv().is_err() {
+                        return;
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(30));
             while woken.try_recv().is_ok() {}
             refresh_and_emit();
         }
@@ -125,6 +137,7 @@ fn subscribe_all_sessions(mgr: &Manager) {
             continue;
         }
         let _ = s.MediaPropertiesChanged(&TypedEventHandler::<Session, MediaPropertiesChangedEventArgs>::new(|_, _| {
+            NEW_ART.store(true, Ordering::SeqCst);
             poke();
             Ok(())
         }));
@@ -141,6 +154,8 @@ fn subscribe_all_sessions(mgr: &Manager) {
     held.retain(|id, _| alive.contains(id));
 }
 
+/// Плеер сообщил о новых данных трека: картинку надо перечитать, даже если название прежнее.
+static NEW_ART: AtomicBool = AtomicBool::new(false);
 static WAKE: OnceLock<std::sync::mpsc::Sender<()>> = OnceLock::new();
 
 /// Просит обновить снимок. Плеер шлёт события пачкой — их разбирает один поток, снимки не обгоняют друг друга.
@@ -163,6 +178,7 @@ fn refresh_and_emit() {
         return;
     };
     subscribe_all_sessions(&mgr);
+    let fresh = NEW_ART.swap(false, Ordering::SeqCst);
 
     let sessions = match mgr.GetSessions() {
         Ok(s) => s,
@@ -206,47 +222,16 @@ fn refresh_and_emit() {
             .map(|h| h.to_string())
             .unwrap_or_default();
 
-        let track_key = format!("{id}|{title}|{artist}|{album}");
-        let (cover, colors) = {
-            let cached = inner().lock().unwrap().last_cover_key.get(&id).cloned();
-            if let Some((prev_key, prev_cover, prev_colors)) = cached {
-                if prev_key == track_key {
-                    (prev_cover, prev_colors)
-                } else {
-                    let bytes = props
-                        .as_ref()
-                        .and_then(|p| p.Thumbnail().ok())
-                        .and_then(read_thumbnail_bytes);
-                    let cover = bytes.as_deref().map(bytes_to_data_url);
-                    let colors = {
-                        let mut st = inner().lock().unwrap();
-                        let c = match bytes.as_deref() {
-                            Some(b) => st.palette_cache.get_or_compute(&track_key, b),
-                            None => crate::colors::extract_from_bytes(&[]),
-                        };
-                        st.last_cover_key.insert(id.clone(), (track_key, cover.clone(), c.clone()));
-                        c
-                    };
-                    (cover, colors)
-                }
-            } else {
-                let bytes = props
-                    .as_ref()
-                    .and_then(|p| p.Thumbnail().ok())
-                    .and_then(read_thumbnail_bytes);
-                let cover = bytes.as_deref().map(bytes_to_data_url);
-                let colors = {
-                    let mut st = inner().lock().unwrap();
-                    let c = match bytes.as_deref() {
-                        Some(b) => st.palette_cache.get_or_compute(&track_key, b),
-                        None => crate::colors::extract_from_bytes(&[]),
-                    };
-                    st.last_cover_key.insert(id.clone(), (track_key, cover.clone(), c.clone()));
-                    c
-                };
-                (cover, colors)
-            }
-        };
+        let track = format!("{title}|{artist}|{album}");
+        let read = inner().lock().unwrap().covers.wants(&id, &track, fresh, Instant::now());
+        if read {
+            let bytes = props
+                .as_ref()
+                .and_then(|p| p.Thumbnail().ok())
+                .and_then(read_thumbnail_bytes);
+            inner().lock().unwrap().covers.put(&id, &artist, bytes.as_deref());
+        }
+        let (cover, colors) = inner().lock().unwrap().covers.look(&id);
 
         let pb_info = s.GetPlaybackInfo().ok();
         let playing = pb_info
@@ -349,7 +334,7 @@ fn refresh_and_emit() {
 
     let (sink, hook) = {
         let mut st = inner().lock().unwrap();
-        st.last_cover_key.retain(|k, _| alive_ids.contains(k));
+        st.covers.keep(|id| alive_ids.contains(id));
         st.last_snapshot = snapshot.clone();
         (st.sink.clone(), st.state_hook.clone())
     };
@@ -520,7 +505,7 @@ fn read_thumbnail_bytes(thumb: IRandomAccessStreamReference) -> Option<Vec<u8>> 
     Some(buf)
 }
 
-fn bytes_to_data_url(bytes: &[u8]) -> String {
+pub(super) fn bytes_to_data_url(bytes: &[u8]) -> String {
     let mime = if bytes.starts_with(b"\x89PNG") {
         "image/png"
     } else if bytes.starts_with(b"RIFF") && bytes.len() > 12 && &bytes[8..12] == b"WEBP" {

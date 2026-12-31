@@ -1,6 +1,6 @@
 //! Event-driven Windows HUD notifications (volume, mute, mic, device, battery 20%/10%).
 //! Uses COM callbacks (`IAudioEndpointVolumeCallback`, `IMMNotificationClient`) and
-//! `WM_POWERBROADCAST` (`GUID_BATTERY_PERCENTAGE_REMAINING`). Zero polling; never disables system flyout.
+//! `WM_POWERBROADCAST` (`GUID_BATTERY_PERCENTAGE_REMAINING`). Zero polling. Volume and brightness levels: see `levels.rs`.
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -36,6 +36,7 @@ pub fn start(on_hud: impl Fn(Value) + Send + Sync + 'static) {
         return;
     }
     let _ = HUD_CB.set(Arc::new(on_hud));
+    super::levels::start();
 
     std::thread::spawn(|| unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -82,13 +83,18 @@ unsafe fn listen(devices: &IMMDeviceEnumerator, is_mic: bool) -> Option<Listenin
     Some((name, vol, cb))
 }
 
-fn emit(v: Value) {
+pub(super) fn emit(v: Value) {
     if let Some(cb) = HUD_CB.get() {
         cb(v);
     }
 }
 
 pub fn on_power_broadcast(wparam: usize, lparam: isize) {
+    // PBT_APMPOWERSTATUSCHANGE: зарядку подключили или отключили
+    if wparam == 0x000A {
+        super::levels::power_changed();
+        return;
+    }
     // PBT_POWERSETTINGCHANGE = 0x8013
     if wparam != 0x8013 || lparam == 0 {
         return;
@@ -134,6 +140,12 @@ impl IAudioEndpointVolumeCallback_Impl for EndpointVolumeCb_Impl {
         // Громкость микрофона программы звонков крутят сами: показываем только включение и выключение.
         if was == (vol, muted) || self.is_mic && was.1 == muted {
             return Ok(());
+        }
+        if !self.is_mic {
+            if !super::levels::maestro() {
+                return Ok(());
+            }
+            super::levels::level_changed();
         }
         let kind = if self.is_mic { "mic" } else if muted { "mute" } else { "volume" };
         emit(json!({ "type": "hud", "kind": kind, "value": if muted { 0.0 } else { vol } }));

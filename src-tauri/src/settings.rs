@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
-pub const SETTINGS_VERSION: u32 = 3;
+pub const SETTINGS_VERSION: u32 = 4;
 pub const SETTINGS_FILE: &str = "settings.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -29,6 +29,8 @@ pub struct Settings {
     pub board_dir: String,
     pub shelf: bool,
     pub hud: bool,
+    /// Кто показывает громкость и яркость: `maestro` или `windows`.
+    pub levels: String,
     pub reduced_motion: String,
     pub claude_connected: bool,
     /// Открывать чат режима в приложении Claude, когда тот закончил.
@@ -67,6 +69,7 @@ impl Default for Settings {
             board_dir: String::new(),
             shelf: true,
             hud: true,
+            levels: "maestro".into(),
             reduced_motion: "system".into(),
             claude_connected: false,
             open_chat: true,
@@ -109,6 +112,9 @@ impl Settings {
             // во второй версии режимы и задания были спрятаны
             self.modes = true;
         }
+        if self.version < 4 && !self.hud {
+            self.levels = "windows".into();
+        }
         self.version = SETTINGS_VERSION;
         self.sanitize();
     }
@@ -116,6 +122,9 @@ impl Settings {
     pub fn sanitize(&mut self) {
         if !matches!(self.language.as_str(), "ru" | "en") {
             self.language = "ru".into();
+        }
+        if !matches!(self.levels.as_str(), "maestro" | "windows") {
+            self.levels = "maestro".into();
         }
         // Only "black" and "cover" skins are allowed; glass was removed by design.
         if !matches!(self.skin.as_str(), "black" | "cover") {

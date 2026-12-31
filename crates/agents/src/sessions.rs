@@ -8,6 +8,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::mpsc::Sender;
 
+/// Сколько разных человечков умеет рисовать студия (`LOOKS` в `ui/js/office.js`).
+pub const LOOKS: u8 = 10;
 const MAX_SESSIONS: usize = 40;
 const MAX_STEPS: usize = 20;
 const MAX_PLAN: usize = 60;
@@ -41,7 +43,21 @@ impl Session {
         if self.state == State::Waiting {
             self.action = self.steps.last().map(|x| x.text.clone()).unwrap_or_default();
         }
+        self.waiting_since = 0;
         self.state = State::Working;
+    }
+
+    /// Переход в ожидание: время ставится один раз, повторная просьба его не сдвигает.
+    fn wait(&mut self, now: u64) {
+        if self.state != State::Waiting || self.waiting_since == 0 {
+            self.waiting_since = now;
+        }
+        self.state = State::Waiting;
+    }
+
+    /// Выход из ожидания в любое другое состояние.
+    fn stop_waiting(&mut self) {
+        self.waiting_since = 0;
     }
 }
 
@@ -54,6 +70,12 @@ pub struct Session {
     pub state: State,
     pub action: String,
     pub since: u64,
+    /// Когда чат начал ждать ответа; 0 — не ждёт. Старые сохранения читаются без поля.
+    #[serde(default)]
+    pub waiting_since: u64,
+    /// Облик человечка в студии: выдаётся один раз и не меняется, пока чат открыт.
+    #[serde(default)]
+    pub look: Option<u8>,
     pub model: String,
     pub transcript: String,
     pub pid: Option<u32>,
@@ -197,6 +219,20 @@ impl Sessions {
         Sessions { run, ..Sessions::default() }
     }
 
+    /// Свободный облик: у чатов рядом разные лица, пока обликов хватает.
+    fn free_look(&self, id: &str) -> u8 {
+        let mut used = [0u32; LOOKS as usize];
+        for s in self.map.values() {
+            if let Some(n) = s.look.and_then(|l| used.get_mut(l as usize)) {
+                // спрятанный чат может вернуться, но видимые важнее
+                *n += if s.hidden { 1 } else { 100 };
+            }
+        }
+        let first = id.encode_utf16().fold(2166136261u32, |h, c| (h ^ c as u32).wrapping_mul(16777619));
+        let first = (first ^ (first >> 15)) % LOOKS as u32;
+        (0..LOOKS as u32).map(|i| ((first + i) % LOOKS as u32) as u8).min_by_key(|l| used[*l as usize]).unwrap_or(0)
+    }
+
     fn entry(&mut self, req: &Request, id: &str, now: u64) -> &mut Session {
         if !self.map.contains_key(id) && self.map.len() >= MAX_SESSIONS {
             let oldest = self.map.values().min_by_key(|s| s.seen).map(|s| s.id.clone());
@@ -204,8 +240,10 @@ impl Sessions {
                 self.map.remove(&old);
             }
         }
+        let look = if self.map.contains_key(id) { None } else { Some(self.free_look(id)) };
         let s = self.map.entry(id.to_string()).or_insert_with(|| Session {
             id: id.to_string(),
+            look,
             since: now,
             ..Session::default()
         });
@@ -340,6 +378,7 @@ impl Sessions {
                     s.state = State::Idle;
                     s.action = String::new();
                     s.since = now;
+                    s.stop_waiting();
                     s.subagents.clear();
                 }
                 ch.agents = true;
@@ -356,7 +395,9 @@ impl Sessions {
                 if s.title.is_empty() && !prompt.starts_with('<') {
                     s.title = one_line(prompt, 80);
                 }
+                let was_waiting = s.waiting_since;
                 s.state = State::Working;
+                s.stop_waiting();
                 s.hidden = false;
                 s.action = lang.t("Думает", "Thinking").into();
                 s.since = now;
@@ -364,7 +405,7 @@ impl Sessions {
                 s.last_message.clear();
                 s.fresh_plan();
                 s.turn_at = at;
-                self.keep_waiting(id, lang);
+                self.keep_waiting(id, lang, now, was_waiting);
                 ch.agents = true;
             }
             "PreToolUse" => {
@@ -375,6 +416,7 @@ impl Sessions {
                 }
                 if s.state != State::Waiting {
                     s.state = State::Working;
+                    s.stop_waiting();
                 }
                 match agent {
                     Some(a) => s.helper(a, at),
@@ -398,6 +440,7 @@ impl Sessions {
                 let s = self.entry(req, id, now);
                 if ev["is_interrupt"] == true {
                     s.state = State::Idle;
+                    s.stop_waiting();
                     s.action = lang.t("Остановлен", "Stopped").into();
                     s.turn_at = at;
                 } else if !waiting {
@@ -408,7 +451,7 @@ impl Sessions {
             "PermissionRequest" => {
                 // Сама просьба заводится в `ask`: ей нужен канал ответа.
                 let s = self.entry(req, id, now);
-                s.state = State::Waiting;
+                s.wait(now);
                 s.hidden = false;
                 s.action = if tool == "AskUserQuestion" {
                     lang.t("Задал вопрос", "Asked a question").into()
@@ -422,18 +465,19 @@ impl Sessions {
                 let s = self.entry(req, id, now);
                 match kind {
                     "permission_prompt" => {
-                        s.state = State::Waiting;
+                        s.wait(now);
                         s.action = lang.t("Ждёт разрешения", "Waiting for permission").into();
                         ch.agents = true;
                     }
                     "elicitation_dialog" | "elicitation_url_dialog" | "agent_needs_input" => {
-                        s.state = State::Waiting;
+                        s.wait(now);
                         s.action = lang.t("Ждёт ответа", "Waiting for you").into();
                         ch.agents = true;
                     }
                     // Claude давно закончил, а мы это пропустили.
                     "idle_prompt" if matches!(s.state, State::Working | State::Waiting) => {
                         s.state = State::Done;
+                        s.stop_waiting();
                         s.action = lang.t("Готово", "Done").into();
                         s.since = now;
                         s.turn_at = at;
@@ -469,18 +513,21 @@ impl Sessions {
                 // Фоновый помощник всё ещё ждёт человека — его просьбу не трогаем.
                 ch.asks = self.release(|a| mine(a) && (!helpers || a.agent.is_none()));
                 let s = self.entry(req, id, now);
+                let was_waiting = s.waiting_since;
                 s.turn_at = at;
                 s.last_message = cut(ev["last_assistant_message"].as_str().unwrap_or("").trim(), 400);
                 if helpers {
                     s.state = State::Working;
+                    s.stop_waiting();
                     s.action = lang.t("Ждёт помощников", "Waiting for helpers").into();
                 } else {
                     s.state = State::Done;
+                    s.stop_waiting();
                     s.action = lang.t("Готово", "Done").into();
                     s.since = now;
                     s.subagents.clear();
                 }
-                self.keep_waiting(id, lang);
+                self.keep_waiting(id, lang, now, was_waiting);
                 ch.agents = true;
             }
             "StopFailure" => {
@@ -488,6 +535,7 @@ impl Sessions {
                 let s = self.entry(req, id, now);
                 s.turn_at = at;
                 s.state = State::Error;
+                s.stop_waiting();
                 s.since = now;
                 s.subagents.clear();
                 s.action = match ev["error"].as_str().unwrap_or("") {
@@ -506,6 +554,7 @@ impl Sessions {
                 let s = self.entry(req, id, now);
                 s.turn_at = at;
                 s.state = State::Idle;
+                s.stop_waiting();
                 s.action = lang.t("Остановлен", "Stopped").into();
                 s.since = now;
                 s.subagents.clear();
@@ -525,11 +574,15 @@ impl Sessions {
     }
 
     /// Пока есть просьба, сеанс ждёт, что бы ни говорило событие.
-    fn keep_waiting(&mut self, session: &str, lang: Lang) {
+    fn keep_waiting(&mut self, session: &str, lang: Lang, now: u64, was_waiting: u64) {
         if !self.asks.iter().any(|a| a.session == session) {
             return;
         }
         if let Some(s) = self.map.get_mut(session) {
+            let kept = if was_waiting != 0 { was_waiting } else { now };
+            if s.state != State::Waiting || s.waiting_since == 0 {
+                s.waiting_since = kept;
+            }
             s.state = State::Waiting;
             s.action = lang.t("Ждёт разрешения", "Waiting for permission").into();
         }
@@ -609,6 +662,7 @@ impl Sessions {
                     s.subagents.clear();
                     if matches!(s.state, State::Working | State::Waiting) {
                         s.state = State::Error;
+                        s.stop_waiting();
                         s.action = lang.t("Сеанс оборвался", "Session was cut off").into();
                         s.since = now;
                         ch.agents = true;
@@ -656,7 +710,7 @@ impl Sessions {
             .map(|s| {
                 let mut o = json!({
                     "id": s.id, "project": s.project, "cwd": s.cwd, "state": s.state,
-                    "since": s.since, "steps": s.steps, "subagents": s.subagents.len(),
+                    "since": s.since, "waiting_since": s.waiting_since, "look": s.look, "steps": s.steps, "subagents": s.subagents.len(),
                     "canFocus": can_focus(s),
                 });
                 for (key, value) in [
@@ -710,7 +764,13 @@ impl Sessions {
         for mut s in saved.into_iter().take(MAX_SESSIONS) {
             if matches!(s.state, State::Working | State::Waiting) && !keep(&s) {
                 s.state = State::Idle;
+                s.stop_waiting();
                 s.action = lang.t("Простаивает", "Idle").into();
+            } else if s.state == State::Waiting && s.waiting_since == 0 {
+                s.waiting_since = s.since;
+            }
+            if s.look.is_none_or(|l| l >= LOOKS) {
+                s.look = Some(self.free_look(&s.id));
             }
             self.map.insert(s.id.clone(), s);
         }
@@ -914,5 +974,69 @@ mod tests {
         s.apply(&req(80, ev("SessionEnd", "a")), Lang::Ru, 80);
         s.apply(&req(75, ev("PreToolUse", "a")), Lang::Ru, 81);
         assert!(s.map.is_empty() && s.asks.is_empty());
+    }
+
+    #[test]
+    fn chats_next_to_each_other_look_different() {
+        let mut s = Sessions::new(1);
+        let look = |s: &Sessions, id: &str| s.map[id].look.unwrap();
+        for i in 0..LOOKS {
+            s.apply(&req(10, ev("UserPromptSubmit", &format!("chat-{i}"))), Lang::Ru, 10);
+        }
+        let all: BTreeSet<u8> = s.map.values().filter_map(|x| x.look).collect();
+        assert_eq!(all.len(), LOOKS as usize);
+        // Облик не меняется, когда чат продолжает работу и когда рядом появляются новые.
+        let was = look(&s, "chat-3");
+        s.apply(&req(20, ev("UserPromptSubmit", "extra")), Lang::Ru, 20);
+        s.apply(&req(30, ev("UserPromptSubmit", "chat-3")), Lang::Ru, 30);
+        assert_eq!(look(&s, "chat-3"), was);
+        assert!(look(&s, "extra") < LOOKS);
+        // После перезапуска — те же лица; старое сохранение без облика получает свободный.
+        let mut saved: Vec<Session> = serde_json::from_value(s.to_disk()).unwrap();
+        saved.retain(|x| x.id != "extra");
+        saved[0].look = None;
+        let mut again = Sessions::new(2);
+        again.restore(saved, Lang::Ru, |_| true);
+        assert_eq!(look(&again, "chat-3"), was);
+        assert_eq!(again.map.values().filter_map(|x| x.look).collect::<BTreeSet<u8>>().len(), LOOKS as usize);
+    }
+
+    #[test]
+    fn waiting_since_is_set_once_and_cleared_on_answer() {
+        let mut s = Sessions::new(1);
+        let ws = |s: &Sessions| s.agents_json(|_| true)["list"][0]["waiting_since"].as_u64().unwrap();
+        s.apply(&req(10, ev("UserPromptSubmit", "a")), Lang::Ru, 10);
+        assert_eq!(ws(&s), 0);
+        let mut ask = ev("PermissionRequest", "a");
+        ask["tool_name"] = json!("Bash");
+        ask["tool_input"] = json!({"command": "ls"});
+        let r = req(20, ask.clone());
+        s.apply(&r, Lang::Ru, 20);
+        assert_eq!(ws(&s), 20);
+        assert_eq!(s.map["a"].since, 10);
+        let (tx, _rx) = channel();
+        let id = s.ask(&r, tx, Lang::Ru, 20, |_| false).unwrap();
+        // Повторная просьба и повторное уведомление не сдвигают время ожидания.
+        let mut note = ev("Notification", "a");
+        note["notification_type"] = json!("permission_prompt");
+        s.apply(&req(30, note), Lang::Ru, 30);
+        let r2 = req(35, ask);
+        s.apply(&r2, Lang::Ru, 35);
+        assert_eq!(ws(&s), 20);
+        // Пока просьба жива, Stop и новое слово человека не сбрасывают ожидание.
+        let mut stop = ev("Stop", "a");
+        stop["background_tasks"] = json!([{"type": "subagent"}]);
+        s.asks[0].agent = Some("h".into());
+        s.apply(&req(40, stop), Lang::Ru, 40);
+        assert_eq!(ws(&s), 20);
+        // Ответили — ожидание сброшено, since не тронут.
+        assert!(s.take(&id).is_some());
+        assert_eq!(ws(&s), 0);
+        assert_eq!(state(&s, "a"), Some(State::Working));
+        // Старое сохранение без нового поля читается без ошибки.
+        let mut old = serde_json::to_value(&s.map["a"]).unwrap();
+        old.as_object_mut().unwrap().remove("waiting_since");
+        let parsed: Session = serde_json::from_value(old).unwrap();
+        assert_eq!(parsed.waiting_since, 0);
     }
 }

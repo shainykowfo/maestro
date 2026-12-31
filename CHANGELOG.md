@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+- The island and its corners are one shape now: no thin line on the sides at 125% or 150% screen scale, and a soft shadow underneath.
+- The music bars take their color from the real cover. A browser icon is no longer mistaken for a cover, and black-and-white covers get light bars.
+- New: screen brightness, and a notice when the charger is connected or disconnected.
+- New: choose who shows volume and brightness, Maestro or Windows. You see one indicator instead of two. When the island is busy or hidden, Windows shows it as usual.
+- Volume is visible while a mode is running.
+- Bigger, more detailed people in the studio. Ten chats, ten different looks.
+- The cat walks over to the chat that has waited for you the longest. Click it to open that chat.
+- Updates install with one button.
+- Uninstalling Maestro also removes its hooks from Claude Code.
+
 ## 0.3.1
 
 - English mode is fully English now: mode reports, the tray, settings, shelf, media and error messages.

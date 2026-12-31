@@ -394,25 +394,7 @@ impl Inner {
     }
 
     fn target(&self) -> Result<claude::Target, String> {
-        let dir = self
-            .cfg
-            .claude_dir
-            .clone()
-            .or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from))
-            .or_else(|| modes::home().map(|h| h.join(".claude")))
-            .ok_or_else(|| self.lang().t("Не найдена папка Claude Code", "Claude Code folder not found").to_string())?;
-        let hook = match &self.cfg.hook_path {
-            Some(p) => p.clone(),
-            None => std::env::current_exe()
-                .map_err(|e| e.to_string())?
-                .with_file_name(if cfg!(windows) { "maestro-hook.exe" } else { "maestro-hook" }),
-        };
-        Ok(claude::Target {
-            settings: dir.join("settings.json"),
-            hook,
-            data: self.cfg.data_dir.clone(),
-            pipe: self.cfg.pipe.clone(),
-        })
+        target_of(&self.cfg, self.lang())
     }
 
     fn claude_command(&self, name: &str) -> Value {
@@ -830,6 +812,44 @@ impl Inner {
         self.rescan();
         json!({"ok": true, "line": self.lock().tasks.iter().find(|t| t.id == id).map(board::Task::line)})
     }
+}
+
+fn target_of(cfg: &Config, lang: Lang) -> Result<claude::Target, String> {
+    let dir = cfg
+        .claude_dir
+        .clone()
+        .or_else(|| std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from))
+        .or_else(|| modes::home().map(|h| h.join(".claude")))
+        .ok_or_else(|| lang.t("Не найдена папка Claude Code", "Claude Code folder not found").to_string())?;
+    let hook = match &cfg.hook_path {
+        Some(p) => p.clone(),
+        None => std::env::current_exe()
+            .map_err(|e| e.to_string())?
+            .with_file_name(if cfg!(windows) { "maestro-hook.exe" } else { "maestro-hook" }),
+    };
+    Ok(claude::Target {
+        settings: dir.join("settings.json"),
+        hook,
+        data: cfg.data_dir.clone(),
+        pipe: cfg.pipe.clone(),
+    })
+}
+
+/// Убирает записи этой копии Maestro из настроек Claude Code без запуска программы.
+/// `Ok(false)` — их там не было. Записи другой копии (пробная сборка) не трогаем.
+pub fn remove_from_claude(data_dir: &std::path::Path) -> Result<bool, String> {
+    let cfg = Config { data_dir: data_dir.to_path_buf(), ..Config::default() };
+    let t = target_of(&cfg, Lang::En)?;
+    if !claude::mine(&t, Lang::En)? {
+        return Ok(false);
+    }
+    claude::disconnect(&t, Lang::En).map(|_| true)
+}
+
+/// Возвращает подключение, снятое при обновлении поверх старой версии.
+pub fn return_to_claude(data_dir: &std::path::Path) -> Result<(), String> {
+    let cfg = Config { data_dir: data_dir.to_path_buf(), ..Config::default() };
+    claude::connect(&target_of(&cfg, Lang::En)?, Lang::En).map(|_| ())
 }
 
 impl Hub {

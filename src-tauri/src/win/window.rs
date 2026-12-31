@@ -21,7 +21,8 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::RegisterPowerSettingNotification;
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+    PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 };
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -144,7 +145,7 @@ pub fn watch_dwm(on_crash: impl FnOnce() + Send + 'static) {
 }
 
 /// Номера всех процессов с таким именем. Чей это сеанс Windows, у системных процессов не узнать.
-fn processes(name: &str) -> Vec<u32> {
+pub(super) fn processes(name: &str) -> Vec<u32> {
     let mut found = Vec::new();
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return found };
@@ -160,6 +161,24 @@ fn processes(name: &str) -> Vec<u32> {
         let _ = CloseHandle(snap);
     }
     found
+}
+
+/// Закрывает другие запущенные копии этого же файла: перед удалением программы. Копии из других папок не трогает.
+pub fn stop_twins() {
+    let Ok(me) = std::env::current_exe() else { return };
+    let Some(name) = me.file_name().map(|n| n.to_string_lossy().into_owned()) else { return };
+    for pid in processes(&name).into_iter().filter(|p| *p != std::process::id()) {
+        unsafe {
+            let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) else { continue };
+            let (mut buf, mut len) = ([0u16; 1024], 1024u32);
+            let same = QueryFullProcessImageNameW(h, PROCESS_NAME_FORMAT(0), windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok()
+                && String::from_utf16_lossy(&buf[..len as usize]).eq_ignore_ascii_case(&me.to_string_lossy());
+            if same && TerminateProcess(h, 0).is_ok() {
+                WaitForSingleObject(h, 3000);
+            }
+            let _ = CloseHandle(h);
+        }
+    }
 }
 
 /// Есть ли ещё такой процесс. Чужой системный процесс открыть нельзя, но отказ в доступе — тоже ответ «есть».

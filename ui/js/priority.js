@@ -1,5 +1,5 @@
 /* Maestro — правило приоритета: что главное сейчас.
-	 Порядок: вопрос → разрешение → ошибка → итог режима → готово → идёт режим → громкость (1,5 с) → музыка → работающие агенты → таймер → непросмотренный итог → пусто. */
+	 Порядок: вопрос → разрешение → ошибка → итог режима → громкость (1,5 с) → готово → идёт режим → музыка → работающие агенты → таймер → непросмотренный итог → пусто. */
 (function (root) {
 	"use strict";
 	var HUD_MS = 1500;
@@ -93,14 +93,14 @@
 		if (badge.freshRun && input.verdictUntil > now) {
 			return { state: "verdict", idleKind: null, priority: 4, item: run, badge: badge };
 		}
+		if (input.hud && input.hudUntil > now) {
+			return { state: "hud", idleKind: null, priority: 4, item: input.hud, badge: badge };
+		}
 		if (input.ready && input.readyUntil > now) {
-			return { state: "ready", idleKind: null, priority: 4, item: input.ready, badge: badge };
+			return { state: "ready", idleKind: null, priority: 5, item: input.ready, badge: badge };
 		}
 		if (run && run.state === "running") {
-			return { state: "work", idleKind: null, priority: 5, item: run, badge: badge };
-		}
-		if (input.hud && input.hudUntil > now) {
-			return { state: "hud", idleKind: null, priority: 6, item: input.hud, badge: badge };
+			return { state: "work", idleKind: null, priority: 6, item: run, badge: badge };
 		}
 		var playing = !!(track && track.playing);
 		var working = badge.workingCount > 0 || badge.waitingCount > 0;
@@ -117,6 +117,14 @@
 		if (badge.freshRun) return { state: "idle", idleKind: "result", priority: 9, item: run, badge: badge };
 		return { state: "idle", idleKind: "empty", priority: 9, item: null, badge: badge };
 	}
+	var isLevel = function (kind) { return /^(volume|mute|brightness)$/.test(kind); };
+	/** Покажет ли остров громкость, если её изменить прямо сейчас. */
+	function showsLevels(input) {
+		var s = (input && input.settings) || {}, seen = !input.window || input.window.state !== "hidden";
+		if (s.levels === "windows" || !seen || isQuiet(s)) return false;
+		var probe = Object.assign({}, input, { hud: { kind: "volume" }, hudUntil: Infinity });
+		return resolve(probe).state === "hud";
+	}
 	/** Тихие часы: ни звуков, ни всплывающих подсказок; вопросы и просьбы Claude показываем всегда. */
 	function isQuiet(settings, date) {
 		var min = function (v) { var m = /^(\d\d):(\d\d)$/.exec(v || ""); return m ? m[1] * 60 + +m[2] : -1; };
@@ -125,7 +133,7 @@
 		var d = date || new Date(), now = d.getHours() * 60 + d.getMinutes();
 		return from < to ? now >= from && now < to : now >= from || now < to;
 	}
-	var api = { resolve: resolve, isQuiet: isQuiet, pickMedia: pickMedia, countMeta: countMeta, HUD_MS: HUD_MS, READY_MS: READY_MS, CARD_MS: CARD_MS, VERDICT_MS: VERDICT_MS };
+	var api = { resolve: resolve, isQuiet: isQuiet, isLevel: isLevel, showsLevels: showsLevels, pickMedia: pickMedia, countMeta: countMeta, HUD_MS: HUD_MS, READY_MS: READY_MS, CARD_MS: CARD_MS, VERDICT_MS: VERDICT_MS };
 	if (typeof module !== "undefined" && module.exports) module.exports = api;
 	root.MaestroPriority = api;
 })(typeof window !== "undefined" ? window : globalThis);

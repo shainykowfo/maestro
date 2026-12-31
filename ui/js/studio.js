@@ -18,12 +18,13 @@
 	const scene = O.mount($("#scene"), $("#tags"), {
 		who: (id) => store.agents.find((a) => a.id === id), name, about: (a) => name(a) + " · " + words(a),
 		pick: (a) => { const c = cards.get(a.id); if (!c) return; c.el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: still() ? "auto" : "smooth" }); c.el.classList.add("flash"); setTimeout(() => c.el.classList.remove("flash"), 700); },
+		tip: (a, ms) => t("catWaits", { t: I.fmtSpan(lang(), ms) }), labelMax: 150,
 	});
 	function drawScene() {
 		if (document.hidden) { scene.stop(); return; }
 		const lim = store.limits || {}, used = (l) => (l && typeof l.used === "number" ? l.used : undefined);
 		scene.still = still();
-		scene.set(list().map((a) => ({ id: a.id, pose: poseOf(a), helpers: a.state === "working" ? a.subagents || 0 : 0 })), { five: used(lim.fiveHour), week: used(lim.week), music: store.music });
+		scene.set(list().map((a) => ({ id: a.id, pose: poseOf(a), helpers: a.state === "working" ? a.subagents || 0 : 0, waitingSince: a.waiting_since || (a.state === "waiting" ? a.since || 0 : 0) })), { five: used(lim.fiveHour), week: used(lim.week), music: store.music });
 		scene.start();
 	}
 
@@ -134,7 +135,7 @@
 	}
 	B.onEvent((ev) => {
 		if (ev.type === "settings") { store.settings = Object.assign({}, store.settings, ev.value || {}); drawAll(); }
-		else if (ev.type === "agents") { store.got = true; store.agents = ev.list || []; drawCards(); drawScene(); drawDay(); }
+		else if (ev.type === "agents") { store.got = true; store.agents = ev.list || []; O.setLooks(store.agents); drawCards(); drawScene(); drawDay(); }
 		else if (ev.type === "ask") { store.asks = ev.list || []; drawCards(); }
 		else if (ev.type === "limits") { store.limits = ev; drawLimits(); drawScene(); }
 		else if (ev.type === "media") { const p = (ev.players || []).find((x) => x.id === ev.active); const on = !!(p && p.playing); if (on !== store.music) { store.music = on; drawScene(); } }

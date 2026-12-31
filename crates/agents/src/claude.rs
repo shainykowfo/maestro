@@ -478,11 +478,15 @@ pub fn disconnect(t: &Target, lang: Lang) -> Result<(), String> {
     Ok(())
 }
 
+/// Есть ли в настройках записи именно этой копии программы.
+pub fn mine(t: &Target, lang: Lang) -> Result<bool, String> {
+    Ok(read(&t.settings, lang)?.is_some_and(|b| String::from_utf8_lossy(&b).contains(&slashes(&t.hook))))
+}
+
 /// После обновления программы её записи могли стать старыми: переписываем только их.
 pub fn refresh(t: &Target, lang: Lang) -> Result<bool, String> {
     // Записи другой копии программы (пробная сборка рядом с установленной) не трогаем.
-    let mine = read(&t.settings, lang)?.is_some_and(|b| String::from_utf8_lossy(&b).contains(&slashes(&t.hook)));
-    if !mine || !is_connected(t) || plan(t, lang)?.connected {
+    if !mine(t, lang)? || !is_connected(t) || plan(t, lang)?.connected {
         return Ok(false);
     }
     connect(t, lang).map(|_| true)

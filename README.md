@@ -20,6 +20,7 @@ A small studio at the top of your Windows screen, where every Claude Code chat h
 
 ![The island at rest, and the player when you hover](docs/media/island.webp)
 
+- **Volume and brightness, shown once.** The island shows volume, screen brightness, headphones and the charger. The Windows indicator stays hidden while Maestro shows its own, or pick Windows in Settings.
 - **Music from any player.** Spotify, YouTube in the browser, anything that reports to Windows. Cover, progress, controls, volume, and bars that move with the actual sound.
 - **Modes.** Jobs you give Claude often, one Markdown file each. Click one, and the island shows its steps, the files it changed and the result, with a button to undo.
 - **A shelf for files.** Drop files on the island, drag them out where you need them. Shrink pictures, turn them into JPG or one PDF, pack everything into a ZIP, or hand a file to a chat. The originals stay as they are.
@@ -67,9 +68,9 @@ Go through this project as someone who opens it for the first time. Read only, c
 
 Run `Maestro-…-windows-x64-setup.exe` from [Releases](https://github.com/shainykowfo/maestro/releases/latest). The installer is not code-signed, so SmartScreen may warn you: **More info → Run anyway**.
 
-On the first start, Maestro offers to connect to Claude Code. It shows what it will add to `~/.claude/settings.json`, saves a copy of that file, and adds its own hooks next to yours. **Settings → Claude Code** removes them again. Do that before you uninstall Maestro. Music works without connecting anything.
+On the first start, Maestro offers to connect to Claude Code. It shows what it will add to `~/.claude/settings.json`, saves a copy of that file, and adds its own hooks next to yours. **Settings → Claude Code** removes them again. Uninstalling Maestro removes them too. Music works without connecting anything.
 
-**Settings → About → Check** compares your version with the latest one here and offers the download. Maestro does not install updates by itself yet.
+**Settings → About → Check** looks for a new version here, downloads it and installs it with one more click. Updates are signed, and nothing restarts until you press the button.
 
 This is an early version. If something does not work, please [open an issue](https://github.com/shainykowfo/maestro/issues).
 

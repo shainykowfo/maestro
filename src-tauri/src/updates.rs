@@ -52,10 +52,6 @@ const PAGE: &str = "https://github.com/shainykowfo/maestro/releases/latest";
 
 /// Номер последнего выпуска. О человеке и компьютере в запросе ничего нет.
 async fn latest(lang: &str) -> Result<String, String> {
-    // без выбранного шифрования сборщик запроса роняет программу
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(12)).build().map_err(|e| e.to_string())?;
     let ask = client.get("https://api.github.com/repos/shainykowfo/maestro/releases/latest").header("User-Agent", "maestro");
     let text = ask.send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
@@ -68,7 +64,25 @@ fn newer(a: &str, b: &str) -> bool {
     parts(a) > parts(b)
 }
 
+/// Нет сети — одно, испорченный или неподписанный файл — другое: человеку это разные подсказки.
+fn trouble(e: &tauri_plugin_updater::Error) -> &'static str {
+    use tauri_plugin_updater::Error::*;
+    match e {
+        Reqwest(_) | Network(_) => "offline",
+        _ => "failed",
+    }
+}
+
 pub async fn check(app: AppHandle) -> Value {
+    // без выбранного шифрования сборщик запроса роняет программу
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+    // Уже скачано или ещё качается: второй раз не начинаем.
+    let busy = *app.state::<Updates>().state.lock().unwrap();
+    if matches!(busy, "checking" | "downloading") || busy == "ready" && app.state::<Updates>().ready.lock().unwrap().is_some() {
+        return json!({ "ok": true, "state": busy });
+    }
     let pubkey = app
         .config()
         .plugins
@@ -96,6 +110,7 @@ pub async fn check(app: AppHandle) -> Value {
             }
         };
     }
+    emit_update(&app, "checking", None, None);
     let update = match app.updater().and_then(|u| Ok(u)) {
         Ok(u) => match u.check().await {
             Ok(Some(up)) => up,
@@ -104,7 +119,8 @@ pub async fn check(app: AppHandle) -> Value {
                 return json!({ "ok": true, "state": "none" });
             }
             Err(e) => {
-                emit_update(&app, "failed", None, None);
+                crate::log::log(&format!("update check: {e}"));
+                emit_update(&app, trouble(&e), None, None);
                 return json!({ "ok": false, "error": e.to_string() });
             }
         },
@@ -120,12 +136,16 @@ pub async fn check(app: AppHandle) -> Value {
 
     let app_prog = app.clone();
     let ver_prog = version.clone();
-    let mut downloaded: u64 = 0;
+    let (mut downloaded, mut told) = (0u64, 0u64);
     match update
         .download(
             move |chunk, total| {
                 downloaded += chunk as u64;
-                if let Some(tot) = total.filter(|&t| t > 0) {
+                let Some(tot) = total.filter(|&t| t > 0) else { return };
+                // Полоса двигается по проценту, а не на каждый кусочек.
+                let percent = (downloaded * 100 / tot).min(100);
+                if percent > told {
+                    told = percent;
                     emit_update(&app_prog, "downloading", Some(ver_prog.clone()), Some((downloaded as f64 / tot as f64).min(1.0)));
                 }
             },
@@ -139,7 +159,8 @@ pub async fn check(app: AppHandle) -> Value {
             json!({ "ok": true, "state": "ready", "version": version })
         }
         Err(e) => {
-            emit_update(&app, "failed", Some(version), None);
+            crate::log::log(&format!("update download: {e}"));
+            emit_update(&app, trouble(&e), Some(version), None);
             json!({ "ok": false, "error": e.to_string() })
         }
     }
@@ -153,15 +174,14 @@ pub fn install(app: &AppHandle) -> Value {
             Err(e) => json!({ "ok": false, "error": e.to_string() }),
         };
     };
-    match update.restart_after_install(true).install(bytes) {
-        Ok(()) => {
-            app.restart();
-        }
-        Err(e) => {
-            emit_update(app, "failed", None, None);
-            json!({ "ok": false, "error": e.to_string() })
-        }
+    // Ждущие хуки держат maestro-hook.exe: пока их не отпустить, установщик не заменит файл.
+    crate::shut_down(app);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    if let Err(e) = update.restart_after_install(true).install(bytes) {
+        crate::log::log(&format!("update install: {e}"));
     }
+    // Сюда доходим, только если установщик не запустился: работаем дальше прежней версией.
+    app.restart()
 }
 
 #[cfg(test)]

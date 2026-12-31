@@ -117,6 +117,7 @@ fn set_island_visible(app: &AppHandle, visible: bool) {
         }
     }
     platform::audio::set_visible(visible);
+    platform::levels::set_shown(visible);
     if prev != visible {
         let scale = *core.scale.lock().unwrap();
         let screen_mode = core.settings.lock().unwrap().screen.clone();
@@ -498,6 +499,10 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
                     let _ = item.set_checked(autostart_val);
                 }
             }
+            if key == "levels" {
+                let own = app.state::<Core>().settings.lock().unwrap().levels == "maestro";
+                platform::levels::set_maestro(own);
+            }
             if screen_changed {
                 apply_window_position(&app);
             }
@@ -561,6 +566,11 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
             Ok(()) => json!({ "ok": true }),
             Err(e) => json!({ "ok": false, "error": e }),
         },
+        // остров говорит, покажет ли он громкость сам: только тогда показатель Windows прячется
+        "levels.ready" => {
+            platform::levels::set_ready(args.get("on").and_then(Value::as_bool).unwrap_or(false));
+            json!({ "ok": true })
+        }
         "awake.set" => {
             tools::awake(args.get("on").and_then(Value::as_bool).unwrap_or(false));
             json!({ "ok": true })
@@ -583,6 +593,7 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
 
 fn shut_down(app: &AppHandle) {
     platform::hotkey::unregister();
+    platform::levels::set_maestro(false);
     platform::audio::set_wanted(false);
     tools::awake(false);
     app.state::<Core>().agents.stop();
@@ -714,6 +725,12 @@ pub fn run() {
             let settings = Settings::load_from(&dir);
             let shelf = Shelf::load(dir.clone());
 
+            if was_just_removed(&dir) {
+                if let Err(e) = agents::return_to_claude(&dir) {
+                    log::log(&format!("reconnect after update: {e}"));
+                }
+            }
+
             let sink_app = handle.clone();
             let agents = Hub::start(
                 AgentsConfig {
@@ -732,6 +749,7 @@ pub fn run() {
             );
 
             let initial_autostart = settings.autostart;
+            let own_levels = settings.levels == "maestro";
             app.manage(Core {
                 dir,
                 settings: Mutex::new(settings),
@@ -827,9 +845,66 @@ pub fn run() {
             platform::hud::start(move |ev| {
                 emit_maestro(&hud_app, ev);
             });
+            platform::levels::set_maestro(own_levels);
 
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running Maestro");
+}
+
+/// `maestro.exe --cleanup`: удалитель зовёт это перед удалением файлов. Без окна закрывает запущенный Maestro
+/// из этой же папки и убирает его записи из настроек Claude Code; чужие записи остаются как были.
+pub fn cleanup() {
+    let Some(dir) = config_dir() else { return };
+    log::init(dir.clone());
+    #[cfg(windows)]
+    platform::window::stop_twins();
+    match agents::remove_from_claude(&dir) {
+        Ok(true) => {
+            let _ = std::fs::write(dir.join(RECONNECT), "");
+            log::log("cleanup: disconnected from Claude Code");
+        }
+        Ok(false) => {}
+        Err(e) => log::log(&format!("cleanup: {e}")),
+    }
+}
+
+/// Метка «только что отключили при удалении». Установщик новой версии сначала удаляет старую:
+/// по свежей метке подключение возвращается само.
+const RECONNECT: &str = "reconnect";
+
+fn was_just_removed(dir: &std::path::Path) -> bool {
+    let mark = dir.join(RECONNECT);
+    let age = std::fs::metadata(&mark).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    let _ = std::fs::remove_file(&mark);
+    age.is_some_and(|a| a < std::time::Duration::from_secs(600))
+}
+
+/// Та же папка, что даёт Tauri: здесь она нужна до запуска окна.
+fn config_dir() -> Option<PathBuf> {
+    let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    let base = std::env::var_os(if cfg!(windows) { "APPDATA" } else { "HOME" }).map(PathBuf::from)?;
+    let base = if cfg!(windows) { base } else { base.join("Library/Application Support") };
+    Some(base.join(&context.config().identifier))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connection_returns_only_right_after_an_update() {
+        let dir = std::env::temp_dir().join(format!("maestro-mark-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!was_just_removed(&dir));
+        std::fs::write(dir.join(RECONNECT), "").unwrap();
+        assert!(was_just_removed(&dir));
+        assert!(!was_just_removed(&dir), "метка одноразовая");
+        std::fs::write(dir.join(RECONNECT), "").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(dir.join(RECONNECT)).unwrap().set_modified(old).unwrap();
+        assert!(!was_just_removed(&dir), "удалили давно — сами не подключаемся");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -42,26 +42,44 @@
 		}
 		return cur;
 	}
+	/** Высветляет цвет до читаемого на чёрном, не меняя тона: примесь белого делала бы его серым. */
 	function ensureAccentOnDark(hex, bgHex) {
-		var bg = parseHex(bgHex || "#000000", [0, 0, 0]);
-		var c = parseHex(hex, [215, 25, 168]);
-		var white = [255, 255, 255];
-		var t = 0;
-		while (contrastRatio(c, bg) < 4.5 && t < 1) {
-			t += 0.08;
-			c = mix(parseHex(hex, [215, 25, 168]), white, Math.min(1, t));
+		var bg = parseHex(bgHex || "#000000", [0, 0, 0]), rgb = parseHex(hex, [216, 216, 222]);
+		var hi = Math.max.apply(null, rgb), lo = Math.min.apply(null, rgb), top = hi + lo;
+		if (hi === lo) { while (contrastRatio(rgb, bg) < 4.5) rgb = mix(rgb, [255, 255, 255], 0.08); return toHex(rgb); }
+		var sat = (hi - lo) / (top > 255 ? 510 - top : top), light = top / 510;
+		// цвет обложки для фона приглушён, волне нужен живой
+		light = Math.max(light, 0.58);
+		if (sat > 0.16) sat = Math.max(sat, 0.6);
+		var out = rgb;
+		for (; light <= 1; light += 0.02) {
+			var c = (1 - Math.abs(2 * light - 1)) * sat, m = light - c / 2;
+			out = rgb.map(function (v) { return Math.round((m + c * (v - lo) / (hi - lo)) * 255); });
+			if (contrastRatio(out, bg) >= 4.5) break;
 		}
-		return toHex(c);
+		return toHex(out);
+	}
+	function vivid(rgb) {
+		var hi = Math.max.apply(null, rgb), lo = Math.min.apply(null, rgb), top = hi + lo;
+		return hi === lo ? 0 : (hi - lo) / (top > 255 ? 510 - top : top);
+	}
+	function isNeutral(rgb) {
+		var mx = Math.max(rgb[0], rgb[1], rgb[2]);
+		var mn = Math.min(rgb[0], rgb[1], rgb[2]);
+		return mx === 0 || (mx - mn) / mx < 0.16;
 	}
 	function coverPalette(colors) {
-		var src = Array.isArray(colors) && colors.length ? colors : ["#161829", "#3d1e4f", "#1e1b2e"];
+		var src = Array.isArray(colors) && colors.length ? colors : ["#2a2a2e", "#202024", "#18181c"];
 		var white = [255, 255, 255];
 		var safe = src.slice(0, 3).map(function (hex, i) {
-			var rgb = parseHex(hex, i === 0 ? [22, 24, 41] : [61, 30, 79]);
+			var rgb = parseHex(hex, i === 0 ? [42, 42, 46] : [32, 32, 36]);
 			return darkenForContrast(rgb, white, 6);
 		});
 		while (safe.length < 3) safe.push(safe[safe.length - 1]);
-		var accentRaw = parseHex(src[1] || src[0], [215, 25, 168]);
+		// волна — первый заметный цвет картинки, а не её тёмный фон
+		var tones = src.slice(0, 3).map(function (hex) { return parseHex(hex, [42, 42, 46]); });
+		var primaryRaw = tones.filter(function (c) { return vivid(c) >= 0.35; })[0] || tones[0];
+		var accentRaw = isNeutral(primaryRaw) ? [216, 216, 222] : primaryRaw;
 		return {
 			c1: toHex(safe[0]),
 			c2: toHex(safe[1]),
