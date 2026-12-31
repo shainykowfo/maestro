@@ -33,7 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, HWND_TOPMOST, MSG, OBJID_WINDOW, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
     WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DISPLAYCHANGE, WM_POWERBROADCAST,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_OVERLAPPED,
+    IsIconic, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_OVERLAPPED,
 };
 
 pub const OVERLAY_LOGICAL_W: f64 = 752.0;
@@ -457,6 +457,10 @@ unsafe extern "system" fn win_event_proc(
     let ov = OVERLAY_HWND.load(Ordering::SeqCst);
     if ov == 0 {
         return;
+    }
+    // «Свернуть все окна» сворачивает и остров, а развернуть его некому.
+    if IsIconic(HWND(ov as *mut _)).as_bool() {
+        show_noactivate(ov);
     }
     let is_fs = fullscreen_on_island_monitor(ov);
     let prev = LAST_FULLSCREEN.swap(is_fs, Ordering::SeqCst);

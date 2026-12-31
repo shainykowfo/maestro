@@ -2,6 +2,7 @@
 //! Правило одно: что бы ни случилось — код выхода 0, а без ясного ответа — тишина.
 //!
 //! `maestro-hook hook [--pipe имя]`        событие из хука
+//! `maestro-hook guard <номер процесса>`   сторож: Maestro закрылся — вернуть показатель громкости Windows
 //! `maestro-hook statusline [--pipe имя]`  строка состояния: только лимиты
 
 use maestro_hook::{build_request, is_stop, now_ms, pipe, procs, read_frame, write_frame, Reply};
@@ -20,6 +21,13 @@ fn main() {
 fn run() {
     let at = now_ms();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "guard") {
+        #[cfg(windows)]
+        if let Some(pid) = args.get(1).and_then(|p| p.parse().ok()) {
+            maestro_hook::guard::wait_and_release(pid);
+        }
+        return;
+    }
     let kind = if args.first().is_some_and(|a| a == "statusline") { "statusline" } else { "event" };
     let name = args
         .iter()

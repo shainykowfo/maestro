@@ -1,6 +1,6 @@
 {
   "name": "maestro",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "An island at the top of the screen for your Claude Code chats and your music",
   "private": true,
   "scripts": {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1
+
+- The Windows volume and brightness indicator no longer blinks at the bottom of the screen: Maestro is the only one you see.
+- New settings page "Volume & brightness": one switch decides whether the island replaces the Windows indicator.
+- Brightness and volume keys show the level even when it is already at the minimum or maximum.
+- Airplane mode and camera notices from Windows stay visible.
+- If Maestro is closed by force, the Windows indicator comes back at once.
+- "Minimize all windows" no longer hides the island.
+
 ## 0.4.0
 
 - The island and its corners are one shape now: no thin line on the sides at 125% or 150% screen scale, and a soft shadow underneath.

@@ -67,12 +67,18 @@ pub fn start(on_hud: impl Fn(Value) + Send + Sync + 'static) {
 type Listening = (String, IAudioEndpointVolume, IAudioEndpointVolumeCallback);
 
 unsafe fn listen(devices: &IMMDeviceEnumerator, is_mic: bool) -> Option<Listening> {
+    if !is_mic {
+        super::levels::volume(None, false);
+    }
     let dev = devices.GetDefaultAudioEndpoint(if is_mic { eCapture } else { eRender }, eConsole).ok()?;
     let vol = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()?;
     let now = (
         vol.GetMasterVolumeLevelScalar().unwrap_or(0.0),
         vol.GetMute().is_ok_and(|m| m.as_bool()),
     );
+    if !is_mic {
+        super::levels::volume(Some((now.0 as f64, now.1)), false);
+    }
     let cb: IAudioEndpointVolumeCallback = EndpointVolumeCb { is_mic, last: Mutex::new(now) }.into();
     vol.RegisterControlChangeNotify(&cb).ok()?;
     let name = dev
@@ -142,13 +148,10 @@ impl IAudioEndpointVolumeCallback_Impl for EndpointVolumeCb_Impl {
             return Ok(());
         }
         if !self.is_mic {
-            if !super::levels::maestro() {
-                return Ok(());
-            }
-            super::levels::level_changed();
+            super::levels::volume(Some((vol as f64, muted)), true);
+            return Ok(());
         }
-        let kind = if self.is_mic { "mic" } else if muted { "mute" } else { "volume" };
-        emit(json!({ "type": "hud", "kind": kind, "value": if muted { 0.0 } else { vol } }));
+        emit(json!({ "type": "hud", "kind": "mic", "value": if muted { 0.0 } else { vol } }));
         Ok(())
     }
 }

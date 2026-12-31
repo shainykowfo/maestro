@@ -20,7 +20,7 @@ A small studio at the top of your Windows screen, where every Claude Code chat h
 
 ![The island at rest, and the player when you hover](docs/media/island.webp)
 
-- **Volume and brightness, shown once.** The island shows volume, screen brightness, headphones and the charger. The Windows indicator stays hidden while Maestro shows its own, or pick Windows in Settings.
+- **Volume and brightness, shown once.** The island shows volume, screen brightness, headphones and the charger. The Windows indicator stays hidden while Maestro shows its own, or turn this off in Settings → Volume & brightness.
 - **Music from any player.** Spotify, YouTube in the browser, anything that reports to Windows. Cover, progress, controls, volume, and bars that move with the actual sound.
 - **Modes.** Jobs you give Claude often, one Markdown file each. Click one, and the island shows its steps, the files it changed and the result, with a button to undo.
 - **A shelf for files.** Drop files on the island, drag them out where you need them. Shrink pictures, turn them into JPG or one PDF, pack everything into a ZIP, or hand a file to a chat. The originals stay as they are.

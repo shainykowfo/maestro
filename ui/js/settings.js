@@ -48,14 +48,15 @@
 		if (control) { control.setAttribute("aria-label", title); r.appendChild(control); }
 		return r;
 	}
-	function toggleEl(key) {
+	function toggleEl(key) { return switchEl(!!settings[key], function (on) { setSetting(key, on); }); }
+	function switchEl(on, change) {
 		var b = document.createElement("button");
 		b.type = "button";
 		b.className = "toggle";
 		b.setAttribute("role", "switch");
-		b.setAttribute("aria-checked", settings[key] ? "true" : "false");
+		b.setAttribute("aria-checked", on ? "true" : "false");
 		b.innerHTML = '<span class="toggle-track"><span class="toggle-thumb"></span></span>';
-		b.addEventListener("click", function () { setSetting(key, !settings[key]); });
+		b.addEventListener("click", function () { change(!on); });
 		return b;
 	}
 	function segEl(key, options) {
@@ -115,6 +116,7 @@
 	var NAV = {
 		general: ["#8e8e93", '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3M6 6l2.1 2.1M15.9 15.9 18 18M18 6l-2.1 2.1M8.1 15.9 6 18"/>'],
 		island: ["#3b9dff", '<rect x="3.5" y="6" width="17" height="12" rx="3"/><path d="M9 6v1.5a1.5 1.5 0 0 0 1.5 1.5h3A1.5 1.5 0 0 0 15 7.5V6"/>'],
+		levels: ["#ff5f8f", '<path d="M4 10v4h3.5l4.5 4V6l-4.5 4H4z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/>'],
 		claude: ["#e08362", '<path d="M12 4v16M4 12h16M6.3 6.3l11.4 11.4M17.7 6.3 6.3 17.7"/>'],
 		modes: ["#8f7bff", '<path d="M12 3.5c.6 4.9 3.1 7.4 8 8-4.9.6-7.4 3.1-8 8-.6-4.9-3.1-7.4-8-8 4.9-.6 7.4-3.1 8-8z"/>'],
 		keys: ["#ffb340", '<rect x="3" y="6.5" width="18" height="11" rx="2.5"/><path d="M7 10.5h.01M11 10.5h.01M15 10.5h.01M8 14h8"/>'],
@@ -126,6 +128,7 @@
 		var map = {
 			general: t("sGeneral"),
 			island: t("sIsland"),
+			levels: t("sLevels"),
 			claude: t("sClaude"),
 			modes: t("sModes"),
 			keys: t("sKeys"),
@@ -178,13 +181,14 @@
 			add("sSkin", opts("skin", [["black", t("sSkinBlack")], ["cover", t("sSkinCover")]]));
 			add("sScreen", opts("screen", [["main", t("sScreenMain")], ["cursor", t("sScreenCursor")]]));
 			toggles([["sHideFullscreen", "hideFullscreen"], ["sMusicToggle", "music"], ["sShelf", "shelf"]]);
-			c.appendChild(rowEl(t("sLevels"), opts("levels", [["maestro", "Maestro"], ["windows", "Windows"]]), t("sLevelsSub")));
-			toggles([["sHud", "hud"]]);
 			var quiet = document.createElement("div"), sep = document.createElement("span");
 			quiet.className = "quiet";
 			sep.textContent = "—";
 			quiet.append(inputEl("quietFrom", "time"), sep, inputEl("quietTo", "time"));
 			c.appendChild(rowEl(t("sQuietFrom") + " / " + t("sQuietTo"), quiet));
+		} else if (section === "levels") {
+			c.appendChild(rowEl(t("sLevelsOn"), switchEl(settings.levels !== "windows", function (on) { setSetting("levels", on ? "maestro" : "windows"); }), t("sLevelsSub")));
+			toggles([["sHud", "hud"]]);
 		} else if (section === "claude") {
 			c.appendChild(rowEl(t("sAgentsToggle"), toggleEl("agents")));
 			c.appendChild(rowEl(t("sHideInFront"), toggleEl("hideInFront"), t("sHideInFrontSub")));
@@ -228,7 +232,7 @@
 			ver.className = "row-value";
 			var app = window.__TAURI__ && window.__TAURI__.app;
 			if (app && app.getVersion) app.getVersion().then(function (v) { ver.textContent = v; }, function () {});
-			else ver.textContent = "0.4.0";
+			else ver.textContent = "0.4.1";
 			c.appendChild(rowEl(t("sVersion"), ver, t("sLicense")));
 			var st = updateInfo.state, fresh = st === "available" || st === "ready";
 			var bChk = document.createElement("button");

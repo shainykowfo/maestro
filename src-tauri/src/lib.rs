@@ -859,7 +859,10 @@ pub fn cleanup() {
     let Some(dir) = config_dir() else { return };
     log::init(dir.clone());
     #[cfg(windows)]
-    platform::window::stop_twins();
+    {
+        platform::window::stop_twins();
+        platform::levels::release();
+    }
     match agents::remove_from_claude(&dir) {
         Ok(true) => {
             let _ = std::fs::write(dir.join(RECONNECT), "");

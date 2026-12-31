@@ -2,6 +2,8 @@
 //! Всё, что приходит из Claude Code, — чужие данные: только обрезается и читается.
 
 pub mod danger;
+#[cfg(windows)]
+pub mod guard;
 pub mod pipe;
 pub mod procs;
 
