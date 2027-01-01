@@ -12,4 +12,7 @@ for (const f of [`Maestro-${version}-macos-universal.dmg`, `Maestro-${version}-m
 run("gh", ["run", "download", String(last.databaseId), ...repo, "-n", "release-macos", "-D", "out"], { stdio: "inherit" });
 const app = join("out", `Maestro-${version}-macos-universal.app.tar.gz`);
 if (!existsSync(app)) throw new Error(`the last macOS build is not ${version}`);
-run(process.execPath, [process.argv[2], "signer", "sign", app], { stdio: "inherit" });
+// `tauri build` takes the path of the key from TAURI_SIGNING_PRIVATE_KEY, `signer sign` wants it as -f
+const { TAURI_SIGNING_PRIVATE_KEY: key, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: password = "", ...env } = process.env;
+run(process.execPath, [process.argv[2], "signer", "sign", "-f", key, `--password=${password}`, app], { stdio: ["ignore", "ignore", "inherit"], env });
+if (!existsSync(app + ".sig")) throw new Error("the macOS update is not signed");
