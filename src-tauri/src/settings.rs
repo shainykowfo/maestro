@@ -88,6 +88,14 @@ fn system_language() -> &'static str {
     if unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3ff == 0x19 {
         return "ru";
     }
+    #[cfg(target_os = "macos")]
+    if std::process::Command::new("/usr/bin/defaults")
+        .args(["read", "-g", "AppleLanguages"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).split('"').nth(1).is_some_and(|l| l.starts_with("ru")))
+    {
+        return "ru";
+    }
     "en"
 }
 

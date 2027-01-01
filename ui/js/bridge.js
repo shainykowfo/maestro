@@ -62,3 +62,6 @@
 		emitMock: emit,
 	};
 })(typeof window !== "undefined" ? window : globalThis);
+
+// The browser menu with "Reload" does not belong in a program; text fields keep theirs.
+document.addEventListener("contextmenu", (e) => { if (!e.target.closest("input, textarea")) e.preventDefault(); });

@@ -2,9 +2,9 @@
 
 # Maestro
 
-A small studio at the top of your Windows screen, where every Claude Code chat has a desk. You see who is working, who waits for you and who is done, and you answer without switching windows. It also controls your music.
+A small studio at the top of your screen, on Windows and on the Mac, where every Claude Code chat has a desk. You see who is working, who waits for you and who is done, and you answer without switching windows. It also controls your music.
 
-**[Download](https://github.com/shainykowfo/maestro/releases/latest)** · Windows 10/11 · free, MIT · English and Russian
+**[Download](https://github.com/shainykowfo/maestro/releases/latest)** · Windows 10/11 and macOS 13+ · free, MIT · English and Russian
 
 ## What it does
 
@@ -20,8 +20,8 @@ A small studio at the top of your Windows screen, where every Claude Code chat h
 
 ![The island at rest, and the player when you hover](docs/media/island.webp)
 
-- **Volume and brightness, shown once.** The island shows volume, screen brightness, headphones and the charger. The Windows indicator stays hidden while Maestro shows its own, or turn this off in Settings → Volume & brightness.
-- **Music from any player.** Spotify, YouTube in the browser, anything that reports to Windows. Cover, progress, controls, volume, and bars that move with the actual sound.
+- **Volume and brightness, shown once (Windows).** The island shows volume, screen brightness, headphones and the charger. The Windows indicator stays hidden while Maestro shows its own, or turn this off in Settings → Volume & brightness.
+- **Music from any player.** Spotify, YouTube in the browser, anything that reports to Windows. On a Mac: Spotify and Apple Music. Cover, progress, controls and volume. On Windows the bars move with the actual sound.
 - **Modes.** Jobs you give Claude often, one Markdown file each. Click one, and the island shows its steps, the files it changed and the result, with a button to undo.
 - **A shelf for files.** Drop files on the island, drag them out where you need them. Shrink pictures, turn them into JPG or one PDF, pack everything into a ZIP, or hand a file to a chat. The originals stay as they are.
 - **Tasks.** A list of prepared tasks from a folder you choose.
@@ -30,6 +30,7 @@ A small studio at the top of your Windows screen, where every Claude Code chat h
 
 ![Modes and tools](docs/media/modes.webp)
 
+- **It fits the notch.** On a MacBook the island grows out of the camera notch.
 - **It stays out of the way.** It hides in fullscreen games and videos, and clicks next to it go to the window below.
 
 ## The big window
@@ -60,15 +61,17 @@ Go through this project as someone who opens it for the first time. Read only, c
 | Action | How |
 |---|---|
 | See the player or the studio | Move the mouse to the island |
-| Open all chats | Click the island, or `Ctrl+Alt+N` |
+| Open all chats | Click the island, or `Ctrl+Alt+N` (`Control+Option+N` on a Mac) |
 | Close | `Esc`, or move the mouse away |
 | Allow or deny a request with the keyboard | Set your own keys in Settings |
 
 ## Install
 
-Run `Maestro-…-windows-x64-setup.exe` from [Releases](https://github.com/shainykowfo/maestro/releases/latest). The installer is not code-signed, so SmartScreen may warn you: **More info → Run anyway**.
+**Windows.** Run `Maestro-…-windows-x64-setup.exe` from [Releases](https://github.com/shainykowfo/maestro/releases/latest). The installer is not code-signed, so SmartScreen may warn you: **More info → Run anyway**.
 
-On the first start, Maestro offers to connect to Claude Code. It shows what it will add to `~/.claude/settings.json`, saves a copy of that file, and adds its own hooks next to yours. **Settings → Claude Code** removes them again. Uninstalling Maestro removes them too. Music works without connecting anything.
+**Mac.** Open `Maestro-…-macos-universal.dmg` and drag Maestro to Applications. It runs on Apple and Intel Macs. The app is not signed with a paid Apple certificate, so the first start is blocked: open **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. macOS asks once whether Maestro may control Spotify or Music; the player needs it.
+
+On the first start, Maestro offers to connect to Claude Code. It shows what it will add to `~/.claude/settings.json`, saves a copy of that file, and adds its own hooks next to yours. **Settings → Claude Code** removes them again. Uninstalling Maestro on Windows removes them too; on a Mac press **Disconnect** there before you delete the app. Music works without connecting anything.
 
 **Settings → About → Check** looks for a new version here, downloads it and installs it with one more click. Updates are signed, and nothing restarts until you press the button.
 
@@ -76,10 +79,10 @@ This is an early version. If something does not work, please [open an issue](htt
 
 ## Privacy
 
-- Chats, commands and answers stay on your computer. The hook talks to the app through a local Windows pipe.
+- Chats, commands and answers stay on your computer. The hook talks to the app through a local pipe (a local socket on a Mac).
 - Prompts and messages are kept in memory only. The list of open chats is saved without their text. For the day's numbers Maestro stores the time, the length and the project name of each answer.
 - The sound is measured for the bars and never recorded.
-- There is no account, no server and no telemetry. The only request to the internet is the version check, and only when you press the button.
+- There is no account, no server and no telemetry. The only requests to the internet are the version check, when you press the button, and on a Mac the cover of the current Spotify track.
 
 ## Build from source
 
@@ -94,7 +97,7 @@ mkdir out; copy crates/target/release/maestro-hook.exe out/
 npx tauri build --config src-tauri/tauri.release.conf.json
 ```
 
-The repository also contains the start of a macOS version. It is untested, so there is no Mac download.
+For macOS, see `.github/workflows/release.yml`: the same steps, run on a Mac.
 
 ## How it is built
 

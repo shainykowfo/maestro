@@ -782,17 +782,28 @@ fn session_pid(procs: &[Proc]) -> Option<u32> {
     procs
         .iter()
         .find(|p| {
-            let n = p.name.to_lowercase();
-            let n = n.rsplit('/').next().unwrap_or(&n);
-            n.starts_with("claude") || n.starts_with("node")
+            let path = p.name.to_lowercase();
+            let n = path.rsplit('/').next().unwrap_or(&path);
+            // на Mac и Linux файл программы называется номером версии: `…/claude/versions/2.1.0`
+            n.starts_with("claude") || n.starts_with("node") || path.contains("/claude/versions/")
         })
-        .or_else(|| procs.first())
+        // оболочка, через которую вызван хук, живёт мгновение: по ней сеанс казался бы оборванным
+        .or_else(|| procs.iter().find(|p| !matches!(p.name.rsplit('/').next(), Some("sh" | "bash" | "zsh" | "dash" | "-zsh" | "-bash"))))
         .map(|p| p.pid)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claude_is_found_by_its_version_folder() {
+        let p = |pid, name: &str| Proc { pid, name: name.into() };
+        let sh = p(5, "/bin/sh");
+        assert_eq!(session_pid(&[sh.clone(), p(6, "/Users/me/.local/share/claude/versions/2.1.0"), p(7, "-zsh")]), Some(6));
+        assert_eq!(session_pid(&[sh.clone(), p(8, "Code Helper")]), Some(8));
+        assert_eq!(session_pid(&[sh]), None);
+    }
     use maestro_hook::build_request;
     use std::sync::mpsc::channel;
 

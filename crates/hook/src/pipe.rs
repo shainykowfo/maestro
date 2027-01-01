@@ -294,7 +294,9 @@ mod unix {
     }
 
     fn path(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("maestro-{}", uid())).join(format!("{name}.sock"))
+        // На Mac у программы и у Claude Code переменная TMPDIR может различаться, а папка нужна одна.
+        let base = if cfg!(target_os = "macos") { PathBuf::from("/private/tmp") } else { std::env::temp_dir() };
+        base.join(format!("maestro-{}", uid())).join(format!("{name}.sock"))
     }
 
     /// Папка сокета должна быть нашей и закрытой для остальных.

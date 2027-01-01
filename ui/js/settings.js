@@ -91,12 +91,15 @@
 		});
 		return b;
 	}
+	var MAC = /^Mac/.test(navigator.platform);
+	// громкость и яркость на Mac показывает сама система
+	if (MAC) $('.nav[data-sec="levels"]').hidden = true;
 	function formatShortcut(e) {
 		var parts = [];
 		if (e.ctrlKey) parts.push("Ctrl");
 		if (e.altKey) parts.push("Alt");
 		if (e.shiftKey) parts.push("Shift");
-		if (e.metaKey) parts.push("Win");
+		if (e.metaKey) parts.push(MAC ? "Cmd" : "Win");
 		var k = /^(Key|Digit)/.test(e.code) ? e.code.slice(-1) : e.key;
 		if (["Control", "Alt", "Shift", "Meta"].indexOf(k) >= 0) return null;
 		parts.push(k.length === 1 ? k.toUpperCase() : k);
@@ -176,7 +179,7 @@
 		if (section === "general") {
 			add("sLang", opts("language", [["ru", t("langRu")], ["en", t("langEn")]]));
 			add("sReducedMotion", opts("reducedMotion", [["system", t("sSystem")], ["on", t("sOn")], ["off", t("sOff")]]));
-			toggles([["sAutostart", "autostart"], ["sSounds", "sounds"]]);
+			toggles([[MAC ? "sAutostartMac" : "sAutostart", "autostart"], ["sSounds", "sounds"]]);
 		} else if (section === "island") {
 			add("sSkin", opts("skin", [["black", t("sSkinBlack")], ["cover", t("sSkinCover")]]));
 			add("sScreen", opts("screen", [["main", t("sScreenMain")], ["cursor", t("sScreenCursor")]]));

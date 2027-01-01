@@ -172,6 +172,13 @@
 	function targetSize(st, onlyWidth) {
 		const max = Math.min(680, (store.window.screen.w || 720) - 32);
 		const tall = (w, sel, min, top) => [Math.min(w, max), onlyWidth ? 0 : measure(sel, min, top)];
+		const size = bareSize(st, onlyWidth, max, tall), n = store.window.notch;
+		if (!n) return size;
+		// вырез камеры на MacBook: в покое содержимое стоит по бокам от него, в остальных видах — под ним
+		if (st === "idle") return ui.idleKind === "empty" ? [n.w, n.h] : [n.w + Math.max(120, size[0] * 1.25), Math.max(size[1], n.h)];
+		return [Math.max(size[0], n.w + 40), size[1] + n.h];
+	}
+	function bareSize(st, onlyWidth, max, tall) {
 		switch (st) {
 			case "idle": return [ui.idleKind === "both" ? 144 + 30 * ui.crewN + (ui.crewWaits ? 54 : ui.ticks ? 62 : 0) : ui.idleKind === "agents" ? (ui.crewWaits ? 158 : 114 + (ui.ticks ? 18 : ui.longRun ? 14 : 0)) + 34 * ui.crewN : (IDLE_W[ui.idleKind] || 188) + (ui.ticks ? 62 : 0), ui.idleKind === "empty" ? 7 : 36];
 			case "hover": return ui.hoverKind === "player" ? [440, 124] : ui.hoverKind === "agents" ? [Math.min(500, max), 178] : tall(420, "#viewHover", 64, 190);
@@ -204,12 +211,12 @@
 		const view = $(".view-" + ui.state);
 		view.style.width = targetSize(ui.state, true)[0] + "px";
 		const [w, h] = targetSize(ui.state);
-		view.style.height = h + "px";
+		view.style.height = (ui.state === "idle" ? h : h - notchH()) + "px";
 		later("clip", 200, () => clipWords(view));
 		// у полоски в покое зона пошире, чтобы попадать с размаху
 		const strip = ui.state === "idle" && ui.idleKind === "empty";
 		const r = strip ? 0 : island.classList.contains("tall-ready") ? 26 : RADIUS[ui.state] || 28;
-		sendShape(strip ? 170 : w, h, r);
+		sendShape(strip ? Math.max(170, w) : w, h, r);
 		rSpring.to(r);
 		wSpring.to(w);
 		hSpring.to(h);
@@ -223,7 +230,13 @@
 		fly.style.borderRadius = (at.r * BASE / Math.max(1, at.s)).toFixed(1) + "px";
 	}
 	const flySprings = ["x", "y", "s", "r"].map((k) => new M.Spring({ from: at[k], stiffness: 360, damping: 30, mass: 1, onUpdate: (v) => { at[k] = v; placeCover(); } }));
+	const notchH = () => (store.window.notch ? store.window.notch.h : 0);
 	function slot(w) {
+		const s = bareSlot(w);
+		if (s && ui.state !== "idle") s[1] += notchH();
+		return s;
+	}
+	function bareSlot(w) {
 		if (!fly.getAttribute("src")) return null;
 		if (ui.state === "idle") return ui.idleKind === "music" || ui.idleKind === "both" ? [-w / 2 + 9, 7, 22, 6] : null;
 		if (ui.state === "hover") return ui.hoverKind === "player" ? [-w / 2 + 14, 14, 96, 14] : null;
@@ -1326,7 +1339,9 @@
 				applySettings();
 				break;
 			case "window":
-				store.window = { state: ev.state, scale: ev.scale || 1, screen: ev.screen || { w: 1536, h: 864 } };
+				store.window = { state: ev.state, scale: ev.scale || 1, screen: ev.screen || { w: 1536, h: 864 }, notch: ev.notch || null };
+				document.documentElement.classList.toggle("notch", !!ev.notch);
+				document.documentElement.style.setProperty("--notch-h", (ev.notch ? ev.notch.h : 0) + "px");
 				tellLevels();
 				syncLoops();
 				syncShape();

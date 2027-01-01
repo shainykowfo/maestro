@@ -407,8 +407,24 @@ mod unix {
         Command::new("open").arg(path).spawn().map(|_| ())
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn away() -> bool {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
+        }
+        // SAFETY: читает счётчик системы; !0 — любое действие мышью или клавиатурой.
+        unsafe { CGEventSourceSecondsSinceLastEventType(0, !0) >= 2.5 }
+    }
+
+    #[cfg(not(target_os = "macos"))]
     pub fn away() -> bool {
         true
+    }
+
+    /// Открыть, не выводя программу вперёд.
+    pub fn open_behind(url: &str) -> io::Result<()> {
+        Command::new("open").args(["-g", url]).spawn().map(|_| ())
     }
 
     pub fn front_window() -> isize {
@@ -466,6 +482,11 @@ pub fn open_chat_quietly(id: &str, cancelled: impl Fn() -> bool) {
             return;
         }
         if away() {
+            #[cfg(unix)]
+            if id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+                let _ = unix::open_behind(&format!("claude://resume?session={id}"));
+                return;
+            }
             let front = front_window();
             if open_chat(id).is_ok() {
                 std::thread::sleep(std::time::Duration::from_secs(4));

@@ -1,0 +1,59 @@
+name: macOS
+
+# Builds the universal macOS app, starts it on a real Mac and keeps the files for the release.
+# The update is signed on the maintainer's computer: the key is not stored here.
+on:
+  push:
+    branches: [mac]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# the full optimisation of the Windows release takes half an hour here and changes little
+env: { CARGO_PROFILE_RELEASE_LTO: thin, CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16 }
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix: { part: [crates, src-tauri] }
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "${{ matrix.part }}" }
+      - run: mkdir -p src-tauri/dist && cargo test --manifest-path ${{ matrix.part }}/Cargo.toml
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "src-tauri\ncrates" }
+      - run: mkdir -p src-tauri/dist out && npm install --no-audit --no-fund
+      - name: The program that Claude Code calls
+        run: |
+          for t in aarch64 x86_64; do cargo build --release -p maestro-hook --manifest-path crates/Cargo.toml --target $t-apple-darwin; cp crates/target/$t-apple-darwin/release/maestro-hook out/maestro-hook-$t-apple-darwin; done
+          lipo -create out/maestro-hook-*-apple-darwin -output out/maestro-hook-universal-apple-darwin
+      # Packaging the disk image sometimes fails with "Resource busy". The second try reuses the finished build.
+      - run: |
+          build() { npx tauri build --config src-tauri/tauri.release-mac.conf.json --target universal-apple-darwin; }
+          build || { sleep 30; build; }
+      - name: Collect
+        run: |
+          V=$(node -p "require('./src-tauri/tauri.conf.json').version"); B=src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir -p out/release && cp $B/dmg/*.dmg out/release/Maestro-$V-macos-universal.dmg
+          COPYFILE_DISABLE=1 tar czf out/release/Maestro-$V-macos-universal.app.tar.gz -C $B/macos Maestro.app
+      - uses: actions/upload-artifact@v4
+        with: { name: release-macos, path: out/release }
+      - name: Start the app
+        run: bash scripts/smoke-macos.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: smoke, path: out/smoke, if-no-files-found: ignore }

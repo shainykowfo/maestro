@@ -23,7 +23,7 @@ svg { display: block; flex: none; width: 16px; height: 16px; }
 .island {
 	--ink: #fff; --muted: #a6a6ad; --faint: #7f7f87;
 	--tile: #141419; --tile-hi: #1f1f27; --brand: #f6b445; --brand-ink: #2a1902; --edge: rgba(255, 255, 255, .1);
-	--mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+	--mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, Menlo, monospace;
 	--field: rgba(255, 255, 255, .09); --field-hi: rgba(255, 255, 255, .16);
 	--green: #30d158; --blue: #3b9dff; --red: #ff5a50; --amber: #ffc53d; --claude: #e08362;
 	--accent: #fff;
@@ -46,6 +46,9 @@ svg { display: block; flex: none; width: 16px; height: 16px; }
 .view-hover, .view-open, .view-permission, .view-question, .view-verdict { scale: .96; transform-origin: 50% 0; }
 .island[data-state="hover"] .view-hover, .island[data-state="open"] .view-open, .island[data-state="permission"] .view-permission,
 .island[data-state="question"] .view-question, .island[data-state="verdict"] .view-verdict { scale: 1; transition: opacity .2s ease .09s, scale .36s cubic-bezier(.2, .9, .3, 1) .04s, visibility 0s; }
+
+/* вырез камеры на MacBook: всё, кроме вида в покое, начинается под ним */
+html.notch .view:not(.view-idle) { top: var(--notch-h); }
 
 /* текст */
 .t-xl { font-size: 17px; font-weight: 600; line-height: 1.25; letter-spacing: -.02em; }

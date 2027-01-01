@@ -143,6 +143,20 @@ mod os {
     use std::process::{Child, Command};
     use std::sync::Mutex;
 
+    extern "C" {
+        fn mach_host_self() -> u32;
+        fn host_statistics64(host: u32, flavor: i32, info: *mut i32, count: *mut u32) -> i32;
+        fn sysctlbyname(name: *const i8, old: *mut std::ffi::c_void, len: *mut usize, new: *mut std::ffi::c_void, new_len: usize) -> i32;
+    }
+    static LAST: Mutex<(u64, u64)> = Mutex::new((0, 0));
+
+    fn sysctl(name: &std::ffi::CStr) -> u64 {
+        let (mut v, mut len) = (0u64, 8usize);
+        // SAFETY: the buffer is eight bytes and its size is given.
+        unsafe { sysctlbyname(name.as_ptr().cast(), (&mut v as *mut u64).cast(), &mut len, std::ptr::null_mut(), 0) };
+        v
+    }
+
     static AWAKE: Mutex<Option<Child>> = Mutex::new(None);
 
     pub fn awake(on: bool) {
@@ -157,8 +171,33 @@ mod os {
         }
     }
 
+    /// Процессор — среднее с прошлого вызова; память — занятая программами и системой, без кэша файлов.
     pub fn load() -> (Option<u32>, Option<u32>) {
-        (None, None)
+        let host = unsafe { mach_host_self() };
+        let (mut cpu, mut mem) = (None, None);
+        // HOST_CPU_LOAD_INFO: user, system, idle, nice
+        let (mut ticks, mut n) = ([0i32; 4], 4u32);
+        // SAFETY: the system writes no more than `n` numbers.
+        if unsafe { host_statistics64(host, 3, ticks.as_mut_ptr(), &mut n) } == 0 {
+            let t = ticks.map(|v| v as u32 as u64);
+            let (idle, all) = (t[2], t.iter().sum::<u64>());
+            let mut last = LAST.lock().unwrap();
+            let (di, da) = (idle.saturating_sub(last.0), all.saturating_sub(last.1));
+            if last.1 > 0 && da > 0 {
+                cpu = Some((100 - (di * 100 / da).min(100)) as u32);
+            }
+            *last = (idle, all);
+        }
+        // HOST_VM_INFO64; the first four numbers: free, active, inactive, wired pages; compressed ones at 32
+        let (mut vm, mut n) = ([0i32; 64], 38u32);
+        if unsafe { host_statistics64(host, 4, vm.as_mut_ptr(), &mut n) } == 0 && n > 32 {
+            let used = [1, 3, 32].map(|i| vm[i] as u32 as u64).iter().sum::<u64>() * sysctl(c"hw.pagesize");
+            let all = sysctl(c"hw.memsize");
+            if all > 0 {
+                mem = Some((used * 100 / all).min(100) as u32);
+            }
+        }
+        (cpu, mem)
     }
 
     pub fn now() -> (String, String) {
@@ -213,6 +252,14 @@ mod tests {
         assert!(text.starts_with("---\nname: Project review\nabout: ") && text.contains("\naccess: read\n"));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_is_a_percentage() {
+        let _ = os::load();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let (cpu, mem) = os::load();
+        assert!(cpu.is_some_and(|v| v <= 100) && mem.is_some_and(|v| (1..=100).contains(&v)), "{cpu:?} {mem:?}");
     }
 
     #[test]

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Maestro now runs on macOS 13 and newer, on Apple and Intel Macs. On a MacBook the island grows out of the camera notch.
+- On the Mac: Spotify and Apple Music with covers, keyboard shortcuts, the shelf, modes, tools, and answers to Claude Code.
+
 ## 0.4.1
 
 - The Windows volume and brightness indicator no longer blinks at the bottom of the screen: Maestro is the only one you see.

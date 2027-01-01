@@ -85,18 +85,26 @@ fn apply_window_position(app: &AppHandle) {
     let m = platform::window::position_overlay(hwnd, &screen_mode, scale_hint);
     *app.state::<Core>().scale.lock().unwrap() = m.scale;
     let shown = *app.state::<Core>().shown.lock().unwrap();
-    emit_maestro(
-        app,
-        json!({
-            "type": "window",
-            "state": if shown { "shown" } else { "hidden" },
-            "scale": m.scale,
-            "screen": {
-                "w": (m.w as f64 / m.scale).round() as i32,
-                "h": (m.h as f64 / m.scale).round() as i32
-            }
-        }),
-    );
+    emit_maestro(app, window_event(shown, m.scale, &m));
+}
+
+/// Остров на экране: размер экрана и, на MacBook, вырез камеры, из которого остров растёт.
+fn window_event(shown: bool, scale: f64, m: &platform::window::MonitorMetrics) -> Value {
+    #[allow(unused_mut)]
+    let mut event = json!({
+        "type": "window",
+        "state": if shown { "shown" } else { "hidden" },
+        "scale": scale,
+        "screen": {
+            "w": (m.w as f64 / scale).round() as i32,
+            "h": (m.h as f64 / scale).round() as i32
+        }
+    });
+    #[cfg(target_os = "macos")]
+    if m.notch.1 > 0.0 {
+        event["notch"] = json!({ "w": m.notch.0, "h": m.notch.1 });
+    }
+    event
 }
 
 fn set_island_visible(app: &AppHandle, visible: bool) {
@@ -122,18 +130,7 @@ fn set_island_visible(app: &AppHandle, visible: bool) {
         let scale = *core.scale.lock().unwrap();
         let screen_mode = core.settings.lock().unwrap().screen.clone();
         let m = platform::window::target_monitor_metrics(&screen_mode, scale);
-        emit_maestro(
-            app,
-            json!({
-                "type": "window",
-                "state": if visible { "shown" } else { "hidden" },
-                "scale": scale,
-                "screen": {
-                    "w": (m.w as f64 / scale).round() as i32,
-                    "h": (m.h as f64 / scale).round() as i32
-                }
-            }),
-        );
+        emit_maestro(app, window_event(visible, scale, &m));
     }
 }
 
@@ -303,18 +300,7 @@ fn emit_all_snapshots(app: &AppHandle) {
     emit_maestro(app, json!({ "type": "settings", "value": settings_val }));
     emit_maestro(app, shelf_val);
     emit_maestro(app, platform::media::last_snapshot());
-    emit_maestro(
-        app,
-        json!({
-            "type": "window",
-            "state": if shown { "shown" } else { "hidden" },
-            "scale": scale,
-            "screen": {
-                "w": (m.w as f64 / scale).round() as i32,
-                "h": (m.h as f64 / scale).round() as i32
-            }
-        }),
-    );
+    emit_maestro(app, window_event(shown, scale, &m));
     emit_maestro(app, app.state::<updates::Updates>().event_snapshot());
 }
 
@@ -460,8 +446,14 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
             };
             let (tx, rx) = std::sync::mpsc::channel();
             let drag_lang = lang.clone();
+            #[cfg(target_os = "macos")]
+            let island = app.get_webview_window("island").as_ref().and_then(overlay_hwnd).unwrap_or(0);
             let started = app.run_on_main_thread(move || {
-                let _ = tx.send(platform::shelf_os::drag_out(&path, &drag_lang));
+                #[cfg(windows)]
+                let done = platform::shelf_os::drag_out(&path, &drag_lang);
+                #[cfg(target_os = "macos")]
+                let done = platform::shelf_os::drag_out(island, &path, &drag_lang);
+                let _ = tx.send(done);
             });
             let done = match started {
                 Ok(()) => tauri::async_runtime::spawn_blocking(move || rx.recv()).await.ok().and_then(Result::ok),
@@ -502,6 +494,13 @@ async fn cmd(app: AppHandle, name: String, args: Option<Value>) -> Value {
             if key == "levels" {
                 let own = app.state::<Core>().settings.lock().unwrap().levels == "maestro";
                 platform::levels::set_maestro(own);
+            }
+            #[cfg(target_os = "macos")]
+            if key == "hideFullscreen" {
+                let over = !app.state::<Core>().settings.lock().unwrap().hide_fullscreen;
+                if let Some(w) = app.get_webview_window("island").as_ref().and_then(overlay_hwnd) {
+                    platform::window::set_over_fullscreen(w, over);
+                }
             }
             if screen_changed {
                 apply_window_position(&app);
@@ -698,7 +697,29 @@ fn setup_tray(app: &AppHandle, autostart: bool) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Программа из Finder видит только системные папки, а `claude` и `node` лежат в других.
+#[cfg(target_os = "macos")]
+fn widen_path() {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    for d in [home.join(".local/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into()] {
+        if !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    }
+    if let Ok(all) = std::env::join_paths(dirs) {
+        std::env::set_var("PATH", all);
+    }
+}
+
+/// Один вызов на программу: на Mac второй повторно вшивает Info.plist, и сборка падает.
+fn context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    widen_path();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             set_island_visible(app, true);
@@ -714,6 +735,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![cmd])
         .setup(|app| {
+            // на Mac программа живёт в строке меню, без значка в Dock
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let handle = app.handle().clone();
             let dir = app
                 .path()
@@ -766,6 +790,8 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("island") {
                 if let Some(hwnd) = overlay_hwnd(&win) {
                     platform::window::init_overlay(hwnd);
+                    #[cfg(target_os = "macos")]
+                    platform::window::set_over_fullscreen(hwnd, !handle.state::<Core>().settings.lock().unwrap().hide_fullscreen);
                     let (look, tell) = (handle.clone(), handle.clone());
                     platform::window::watch_pointer(
                         hwnd,
@@ -849,7 +875,7 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context())
         .expect("error while running Maestro");
 }
 
@@ -886,7 +912,7 @@ fn was_just_removed(dir: &std::path::Path) -> bool {
 
 /// Та же папка, что даёт Tauri: здесь она нужна до запуска окна.
 fn config_dir() -> Option<PathBuf> {
-    let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    let context: tauri::Context<tauri::Wry> = context();
     let base = std::env::var_os(if cfg!(windows) { "APPDATA" } else { "HOME" }).map(PathBuf::from)?;
     let base = if cfg!(windows) { base } else { base.join("Library/Application Support") };
     Some(base.join(&context.config().identifier))
