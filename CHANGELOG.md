@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- The island is no longer cut off at the edges after a second monitor is connected or the screen scale changes.
+
 ## 0.5.0
 
 - Maestro now runs on macOS 13 and newer, on Apple and Intel Macs. On a MacBook the island grows out of the camera notch.

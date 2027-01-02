@@ -88,6 +88,22 @@ fn apply_window_position(app: &AppHandle) {
     emit_maestro(app, window_event(shown, m.scale, &m));
 }
 
+/// Windows меняет экран и масштаб по шагам, и окно после нас ещё раз меняет размер.
+/// Когда всё уляжется, ставим остров на место снова.
+#[cfg(windows)]
+fn settle_window_position(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for wait in [250, 1250] {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            let shown = *app.state::<Core>().shown.lock().unwrap();
+            if shown {
+                apply_window_position(&app);
+            }
+        }
+    });
+}
+
 /// Остров на экране: размер экрана и, на MacBook, вырез камеры, из которого остров растёт.
 fn window_event(shown: bool, scale: f64, m: &platform::window::MonitorMetrics) -> Value {
     #[allow(unused_mut)]
@@ -142,6 +158,10 @@ fn toggle_island_by_user(app: &AppHandle) {
         *h
     };
     set_island_visible(app, !next_hidden);
+    // пока остров был скрыт, экран мог смениться
+    if !next_hidden {
+        apply_window_position(app);
+    }
 }
 
 /// Занимает клавиши из настроек; о занятых другой программой говорит в острове.
@@ -732,6 +752,10 @@ pub fn run() {
                     api.prevent_close();
                 }
             }
+            #[cfg(windows)]
+            if matches!(e, tauri::WindowEvent::ScaleFactorChanged { .. }) && w.label() == "island" {
+                settle_window_position(w.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![cmd])
         .setup(|app| {
@@ -833,6 +857,8 @@ pub fn run() {
             platform::window::spawn_system_watcher(
                 move || {
                     apply_window_position(&disp_app);
+                    #[cfg(windows)]
+                    settle_window_position(&disp_app);
                 },
                 move |is_fullscreen| {
                     let core = fs_app.state::<Core>();

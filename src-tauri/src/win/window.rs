@@ -15,6 +15,7 @@ use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, HWND, LPA
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
 };
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -322,6 +323,20 @@ pub fn fullscreen_on_island_monitor(hwnd: isize) -> bool {
     }
 }
 
+/// Масштаб самого экрана. Масштаб окна после подключения монитора какое-то время старый,
+/// и остров получал размер не от того экрана: содержимое обрезалось по краям.
+fn monitor_scale(mon: HMONITOR, hint: f64) -> f64 {
+    let (mut x, mut y) = (0u32, 0u32);
+    let known = unsafe { GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut x, &mut y) }.is_ok() && x > 0;
+    if known {
+        x as f64 / 96.0
+    } else if hint > 0.5 {
+        hint
+    } else {
+        1.0
+    }
+}
+
 pub fn target_monitor_metrics(screen_mode: &str, scale_hint: f64) -> MonitorMetrics {
     unsafe {
         let pt = if screen_mode == "cursor" {
@@ -343,7 +358,7 @@ pub fn target_monitor_metrics(screen_mode: &str, scale_hint: f64) -> MonitorMetr
                 y: m.top,
                 w: (m.right - m.left).max(640),
                 h: (m.bottom - m.top).max(480),
-                scale: if scale_hint > 0.5 { scale_hint } else { 1.0 },
+                scale: monitor_scale(mon, scale_hint),
             }
         } else {
             MonitorMetrics { x: 0, y: 0, w: 1920, h: 1080, scale: if scale_hint > 0.5 { scale_hint } else { 1.0 } }
